@@ -327,121 +327,288 @@
   }
 
   /* ---------------------------------------------------------
-     Hero dot field
+     Hero dot field — layered dust + cursor lens
+     三层景深 / 批量绘制（按透明度分 4 桶，每桶一次 fill）
      --------------------------------------------------------- */
   var canvas = $('#dotCanvas');
   if (canvas && canvas.getContext) {
     var ctx = canvas.getContext('2d');
-    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var TAU = Math.PI * 2;
     var dots = [];
-    var mouse = { x: -9999, y: -9999 };
+    var W = 0;
+    var H = 0;
+    var dpr = 1;
     var rafId = null;
     var visible = true;
-    var colors = { dot: '21,18,15', accent: '200,64,30' };
+    var lastTs = 0;
+    var frameGap = 1000 / 45;
+    var colors = { ink: '21,18,15', accent: '200,64,30' };
+    var isInk = false;
+
+    /* 指针：目标 / 缓动 / 光晕强度 */
+    var pointer = { x: -9999, y: -9999, ex: 0, ey: 0, glow: 0, on: false };
+
+    /* 景深分层：远（细密低对比）→ 近（稀疏大点） */
+    var LAYERS = [
+      { gap: 46, jitter: .5,  rMin: .5,  rMax: .95, aMin: .05,  aMax: .1,   drift: 3,   spd: .48, acc: .03 },
+      { gap: 38, jitter: .44, rMin: .95, rMax: 1.5, aMin: .1,   aMax: .19,  drift: 5,   spd: .78, acc: .12 },
+      { gap: 68, jitter: .5,  rMin: 1.5, rMax: 2.3, aMin: .12,  aMax: .23,  drift: 7,   spd: 1.0, acc: .24 }
+    ];
+    var LEVEL_ALPHA = [0.055, 0.12, 0.21, 0.38];
+
+    /* 8 条绘制通道：4 档透明度 × 2 种颜色 */
+    var buckets = [];
+    for (var bi = 0; bi < 8; bi++) buckets.push([]);
+    var near = [];
+
+    function hexToRgb(h) {
+      h = (h || '').replace('#', '').trim();
+      if (h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
+      if (!/^[0-9a-f]{6}$/i.test(h)) return '';
+      var n = parseInt(h, 16);
+      return ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255);
+    }
 
     function readColors() {
       var cs = getComputedStyle(root);
-      var ink = cs.getPropertyValue('--ink').trim();
-      var accent = cs.getPropertyValue('--accent').trim();
-      function hexToRgb(h) {
-        h = h.replace('#', '');
-        if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
-        var n = parseInt(h, 16);
-        if (isNaN(n)) return null;
-        return [(n >> 16) & 255, (n >> 8) & 255, n & 255].join(',');
-      }
-      var a = hexToRgb(ink); var b = hexToRgb(accent);
-      if (a) colors.dot = a;
-      if (b) colors.accent = b;
+      var ink = hexToRgb(cs.getPropertyValue('--ink'));
+      var accent = hexToRgb(cs.getPropertyValue('--accent'));
+      if (ink) colors.ink = ink;
+      if (accent) colors.accent = accent;
+      isInk = root.getAttribute('data-theme') === 'ink';
+      if (!reduceMotion) return;
+      renderStatic();
     }
 
     function sizeCanvas() {
-      var w = canvas.clientWidth || canvas.offsetWidth;
-      var h = canvas.clientHeight || canvas.offsetHeight;
-      canvas.width = Math.max(1, Math.round(w * dpr));
-      canvas.height = Math.max(1, Math.round(h * dpr));
+      W = canvas.clientWidth || canvas.offsetWidth;
+      H = canvas.clientHeight || canvas.offsetHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, W < 760 ? 1.6 : 2);
+      canvas.width = Math.max(1, Math.round(W * dpr));
+      canvas.height = Math.max(1, Math.round(H * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      buildDots(w, h);
+      buildDots();
     }
 
-    function buildDots(w, h) {
+    function buildDots() {
       dots = [];
-      var gap = w < 640 ? 30 : w < 1100 ? 34 : 38;
-      var cols = Math.ceil(w / gap) + 1;
-      var rows = Math.ceil(h / gap) + 1;
-      for (var i = 0; i < cols; i++) {
-        for (var j = 0; j < rows; j++) {
-          dots.push({
-            x: i * gap,
-            y: j * gap,
-            seed: Math.random() * Math.PI * 2,
-            sp: 0.4 + Math.random() * 0.6
-          });
+      var scale = W < 640 ? 1.15 : 1;
+      for (var L = 0; L < LAYERS.length; L++) {
+        var cfg = LAYERS[L];
+        var gap = cfg.gap * scale;
+        var cols = Math.ceil(W / gap) + 1;
+        var rows = Math.ceil(H / gap) + 1;
+        for (var i = 0; i < cols; i++) {
+          for (var j = 0; j < rows; j++) {
+            var gx = i * gap;
+            var gy = j * gap;
+            /* 大尺度疏密：让点阵成团成带，而不是均匀撒盐 */
+            var clump = 0.42 + 0.62 * (0.5 + 0.5 * Math.sin(gx * 0.0043 + gy * 0.0027 + 0.6)) *
+              (0.55 + 0.45 * Math.cos(gy * 0.0062 - gx * 0.0019 - 1.1));
+            dots.push({
+              x: gx + (Math.random() - .5) * gap * cfg.jitter,
+              y: gy + (Math.random() - .5) * gap * cfg.jitter,
+              r: cfg.rMin + Math.random() * (cfg.rMax - cfg.rMin),
+              a: (cfg.aMin + Math.random() * (cfg.aMax - cfg.aMin)) * clump,
+              sp: cfg.spd * (.65 + Math.random() * .7),
+              sd: Math.random() * TAU,
+              df: cfg.drift * (.55 + Math.random() * .9),
+              acc: Math.random() < cfg.acc,
+              spark: L > 0 && Math.random() < 0.014
+            });
+          }
         }
       }
+      if (!pointer.on) {
+        pointer.ex = W * .5;
+        pointer.ey = H * .42;
+      }
+    }
+
+    function render(ts) {
+      var t = ts * 0.001;
+      var i, k, d, m;
+
+      /* 指针缓动 */
+      var want = pointer.on ? 1 : 0;
+      pointer.glow += (want - pointer.glow) * 0.09;
+      if (pointer.on) {
+        pointer.ex += (pointer.x - pointer.ex) * 0.16;
+        pointer.ey += (pointer.y - pointer.ey) * 0.16;
+      }
+      var lens = pointer.glow > 0.02;
+
+      for (i = 0; i < buckets.length; i++) buckets[i].length = 0;
+      near.length = 0;
+
+      var px = pointer.ex;
+      var py = pointer.ey;
+      var R2 = 26000; /* ≈160px */
+
+      for (k = 0; k < dots.length; k++) {
+        d = dots[k];
+        var x = d.x + Math.sin(t * d.sp + d.sd) * d.df;
+        var y = d.y + Math.cos(t * d.sp * .78 + d.sd * 1.7) * d.df;
+        var a = d.a * (0.76 + 0.24 * Math.sin(t * d.sp * 1.5 + d.sd * 2.1 + (x + y) * 0.004));
+        var r = d.r;
+        var acc = d.acc;
+
+        /* 亮点：少量大颗粒，作为视线落点 */
+        if (d.spark) {
+          r *= 2.2;
+          a *= 2.5;
+          acc = true;
+        }
+
+        if (lens) {
+          var dx = x - px;
+          var dy = y - py;
+          var d2 = dx * dx + dy * dy;
+          if (d2 < R2) {
+            var dist = Math.sqrt(d2) || 1;
+            var f = 1 - dist / 161;
+            f = f * f;
+            var push = f * 14 * pointer.glow;
+            x += (dx / dist) * push;
+            y += (dy / dist) * push;
+            a += f * 0.40 * pointer.glow;
+            r += f * 1.4 * pointer.glow;
+            if (f > 0.4) acc = true;
+            if (f > 0.08 && near.length < 96) near.push(x, y, f);
+          }
+        }
+
+        var lvl = a < 0.08 ? 0 : a < 0.16 ? 1 : a < 0.3 ? 2 : 3;
+        buckets[lvl * 2 + (acc ? 1 : 0)].push(x, y, r);
+      }
+
+      ctx.clearRect(0, 0, W, H);
+
+      /* 朱红极光：跟随指针，离开后淡出 */
+      if (pointer.glow > 0.02) {
+        var R = 190;
+        var gA = (isInk ? 0.075 : 0.15) * pointer.glow;
+        var gr = ctx.createRadialGradient(px, py, 0, px, py, R);
+        gr.addColorStop(0, 'rgba(' + colors.accent + ',' + gA.toFixed(3) + ')');
+        gr.addColorStop(0.42, 'rgba(' + colors.accent + ',' + (gA * 0.34).toFixed(3) + ')');
+        gr.addColorStop(1, 'rgba(' + colors.accent + ',0)');
+        ctx.fillStyle = gr;
+        ctx.fillRect(px - R, py - R, R * 2, R * 2);
+      }
+
+      /* 星链：每个点只连最近的邻居，避免交叉成一团乱线 */
+      var n = near.length / 3;
+      if (n > 1) {
+        ctx.beginPath();
+        var lines = 0;
+        for (i = 0; i < n; i++) {
+          var ax = near[i * 3];
+          var ay = near[i * 3 + 1];
+          var best = -1;
+          var bestD = 5400;
+          for (k = 0; k < n; k++) {
+            if (k === i) continue;
+            var qx = ax - near[k * 3];
+            var qy = ay - near[k * 3 + 1];
+            var dd = qx * qx + qy * qy;
+            if (dd < bestD) {
+              bestD = dd;
+              best = k;
+            }
+          }
+          if (best > i) {
+            ctx.moveTo(ax, ay);
+            ctx.lineTo(near[best * 3], near[best * 3 + 1]);
+            lines++;
+          }
+        }
+        if (lines) {
+          ctx.strokeStyle = 'rgba(' + colors.accent + ',' + (0.24 * pointer.glow).toFixed(3) + ')';
+          ctx.lineWidth = 0.7;
+          ctx.stroke();
+        }
+      }
+
+      /* 批量描点：8 次 fill 取代逐点 fill */
+      for (m = 0; m < 8; m++) {
+        var arr = buckets[m];
+        if (!arr.length) continue;
+        ctx.beginPath();
+        for (i = 0; i < arr.length; i += 3) {
+          ctx.moveTo(arr[i] + arr[i + 2], arr[i + 1]);
+          ctx.arc(arr[i], arr[i + 1], arr[i + 2], 0, TAU);
+        }
+        ctx.fillStyle = 'rgba(' + ((m & 1) ? colors.accent : colors.ink) + ',' + LEVEL_ALPHA[m >> 1] + ')';
+        ctx.fill();
+      }
+    }
+
+    function renderStatic() {
+      if (!W || !H) return;
+      pointer.glow = 0;
+      render(0);
     }
 
     function draw(ts) {
-      var w = canvas.clientWidth;
-      var h = canvas.clientHeight;
-      ctx.clearRect(0, 0, w, h);
-      var t = ts * 0.00035;
-      for (var k = 0; k < dots.length; k++) {
-        var d = dots[k];
-        var dx = d.x - mouse.x;
-        var dy = d.y - mouse.y;
-        var dist = Math.sqrt(dx * dx + dy * dy);
-        var near = dist < 150 ? (1 - dist / 150) : 0;
-        var wave = 0.5 + 0.5 * Math.sin(t * d.sp + d.seed);
-        var alpha = 0.1 + wave * 0.07 + near * 0.55;
-        var r = 0.9 + near * 1.5;
-        ctx.beginPath();
-        ctx.arc(d.x, d.y, r, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(' + (near > 0.45 ? colors.accent : colors.dot) + ',' + alpha.toFixed(3) + ')';
-        ctx.fill();
-      }
       rafId = visible ? window.requestAnimationFrame(draw) : null;
+      if (!visible || ts - lastTs < frameGap) return;
+      lastTs = ts;
+      render(ts);
+    }
+
+    function startLoop() {
+      if (rafId || reduceMotion) return;
+      lastTs = 0;
+      rafId = window.requestAnimationFrame(draw);
+    }
+
+    function stopLoop() {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
     }
 
     readColors();
     sizeCanvas();
     window.__dotsRecolor = readColors;
 
-    if (!reduceMotion) {
-      rafId = window.requestAnimationFrame(draw);
-    } else {
-      // static render once
-      draw(0);
-      rafId = null;
-    }
+    if (!reduceMotion) startLoop();
+    else renderStatic();
 
     var hero = $('.hero');
     if (hero) {
       hero.addEventListener('pointermove', function (e) {
+        if (e.pointerType === 'touch') return;
         var r = canvas.getBoundingClientRect();
-        mouse.x = e.clientX - r.left;
-        mouse.y = e.clientY - r.top;
-      });
-      hero.addEventListener('pointerleave', function () { mouse.x = -9999; mouse.y = -9999; });
+        pointer.x = e.clientX - r.left;
+        pointer.y = e.clientY - r.top;
+        pointer.on = true;
+      }, { passive: true });
+      hero.addEventListener('pointerleave', function () {
+        pointer.on = false;
+      }, { passive: true });
     }
 
     if ('IntersectionObserver' in window) {
-      var heroIO = new IntersectionObserver(function (entries) {
-        entries.forEach(function (en) {
-          visible = en.isIntersecting;
-          if (visible && !rafId && !reduceMotion) rafId = window.requestAnimationFrame(draw);
-        });
-      }, { threshold: 0 });
-      if (hero) heroIO.observe(hero);
+      new IntersectionObserver(function (entries) {
+        visible = entries[0].isIntersecting;
+        if (visible) startLoop();
+        else stopLoop();
+      }, { threshold: 0 }).observe(hero || canvas);
     }
+
+    doc.addEventListener('visibilitychange', function () {
+      if (doc.hidden) stopLoop();
+      else if (visible) startLoop();
+    });
 
     var rz;
     window.addEventListener('resize', function () {
       window.clearTimeout(rz);
       rz = window.setTimeout(function () {
-        dpr = Math.min(window.devicePixelRatio || 1, 2);
         sizeCanvas();
-        if (reduceMotion) draw(0);
+        if (reduceMotion) renderStatic();
       }, 180);
     });
   }
