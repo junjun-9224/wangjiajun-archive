@@ -628,6 +628,54 @@
   }
 
   /* ---------------------------------------------------------
+     Card spotlight + reveal stagger
+     --------------------------------------------------------- */
+  var finePointer = false;
+  try {
+    finePointer = !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches);
+  } catch (e) { finePointer = false; }
+
+  if (finePointer) {
+    $$('.pcard, .contact-card').forEach(function (card) {
+      var rect = null;
+      var raf = 0;
+      var mx = 0;
+      var my = 0;
+
+      card.addEventListener('pointerenter', function () {
+        rect = card.getBoundingClientRect();
+      }, { passive: true });
+
+      card.addEventListener('pointermove', function (e) {
+        if (!rect) rect = card.getBoundingClientRect();
+        mx = e.clientX - rect.left;
+        my = e.clientY - rect.top;
+        if (raf) return;
+        raf = window.requestAnimationFrame(function () {
+          raf = 0;
+          card.style.setProperty('--mx', mx + 'px');
+          card.style.setProperty('--my', my + 'px');
+        });
+      }, { passive: true });
+
+      card.addEventListener('pointerleave', function () {
+        if (raf) {
+          window.cancelAnimationFrame(raf);
+          raf = 0;
+        }
+        rect = null;
+        card.style.removeProperty('--mx');
+        card.style.removeProperty('--my');
+      }, { passive: true });
+    });
+  }
+
+  /* 时间线逐条级联，避免整块同时淡入 */
+  $$('.tl-item').forEach(function (el, i) {
+    el.style.setProperty('--d', (Math.min(i, 8) * 0.035).toFixed(3) + 's');
+  });
+
+  /* ---------------------------------------------------------
      Misc
      --------------------------------------------------------- */
   var yearEl = $('#year');

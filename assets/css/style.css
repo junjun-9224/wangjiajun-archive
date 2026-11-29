@@ -1007,6 +1007,114 @@ body.nav-open .menu-btn span:last-child { transform: translate(-50%, -50%) rotat
 .modal-body b { color: var(--ink); }
 
 /* ============================================================
+   POLISH — 细节层：光影 / 微交互 / 排版节奏
+   ============================================================ */
+
+/* ---------- 自定义滚动条 ---------- */
+html {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--ink) 30%, transparent) transparent;
+}
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--ink) 28%, transparent);
+  border: 3px solid var(--paper);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+::-webkit-scrollbar-corner { background: transparent; }
+
+/* ---------- 首屏加载条：一次性扫光 ---------- */
+.boot-line {
+  position: fixed; inset: 0 0 auto 0; height: 2px; z-index: 1150;
+  pointer-events: none; overflow: hidden;
+  animation: bootOut .55s var(--ease) 1.05s both;
+}
+.boot-line i {
+  display: block; height: 100%; width: 100%;
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--accent) 30%, transparent),
+    var(--accent) 62%,
+    color-mix(in srgb, var(--accent) 55%, transparent));
+  transform: scaleX(0); transform-origin: 0 50%;
+  animation: bootFill .85s cubic-bezier(.18, .82, .26, 1) forwards;
+}
+@keyframes bootFill { to { transform: scaleX(1); } }
+@keyframes bootOut { to { opacity: 0; } }
+
+/* ---------- 首屏顶部受光 ---------- */
+.hero::before {
+  content: "";
+  position: absolute; inset: 0 0 auto 0; height: 64%;
+  z-index: 0; pointer-events: none;
+  background: radial-gradient(86% 100% at 50% 0%, color-mix(in srgb, #fff 55%, transparent), transparent 68%);
+  opacity: .55;
+}
+html[data-theme="ink"] .hero::before {
+  background: radial-gradient(78% 100% at 50% 0%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 70%);
+  opacity: .8;
+}
+
+/* ---------- 联系区顶部微光 ---------- */
+.contact::after {
+  content: "";
+  position: absolute; inset: 0; z-index: 0; pointer-events: none;
+  background: radial-gradient(72% 48% at 50% 0%, color-mix(in srgb, var(--contact-fg) 7%, transparent), transparent 72%);
+}
+
+/* ---------- 卡片：光标聚光 ---------- */
+.pcard, .contact-card {
+  --mx: 50%;
+  --my: -30%;
+  background-repeat: no-repeat;
+}
+.pcard {
+  background-color: var(--surface);
+  background-image: radial-gradient(420px circle at var(--mx) var(--my),
+    color-mix(in srgb, var(--accent) 9%, transparent), transparent 62%);
+}
+.contact-card {
+  background-image: radial-gradient(400px circle at var(--mx) var(--my),
+    color-mix(in srgb, var(--contact-accent) 13%, transparent), transparent 64%);
+}
+
+/* ---------- 按钮：扫光 / 箭头 / 按下 ---------- */
+.btn { position: relative; overflow: hidden; }
+.btn > svg { transition: transform .3s var(--ease); }
+.btn:hover > svg { transform: translateX(3px); }
+.btn:active { transform: translateY(0) scale(.985); }
+.btn-solid::after {
+  content: "";
+  position: absolute; inset: -1px;
+  background: linear-gradient(105deg, transparent 34%, rgba(255, 255, 255, .26) 48%, transparent 62%);
+  transform: translateX(-140%);
+  transition: transform .75s var(--ease);
+  pointer-events: none;
+}
+.btn-solid:hover::after { transform: translateX(140%); }
+.nav-links .nav-cta:hover {
+  background: var(--ink); color: var(--paper); border-color: var(--ink);
+}
+
+/* ---------- 联系条目：左侧强调条 ---------- */
+.citem { position: relative; }
+.citem::before {
+  content: "";
+  position: absolute; left: -13px; top: 13px; bottom: 13px; width: 2px;
+  background: var(--contact-accent);
+  transform: scaleY(0); transform-origin: 50% 0;
+  transition: transform .35s var(--ease);
+}
+.citem:hover::before { transform: scaleY(1); }
+
+/* ---------- 排版节奏 ---------- */
+.sec-title, .contact-big, .modal-body h3, .cc-title { text-wrap: balance; }
+.hero-lead, .contact-desc, .about-copy p, .modal-body p { text-wrap: pretty; }
+.stat-label { letter-spacing: .01em; }
+.hero-name { font-kerning: normal; }
+
+/* ============================================================
    RESPONSIVE
    ============================================================ */
 @media (max-width: 1080px) {
@@ -1120,18 +1228,27 @@ body.nav-open .menu-btn span:last-child { transform: translate(-50%, -50%) rotat
   .stat-label { font-size: 10.5px; }
 }
 
+/* ---------- 大屏：放宽版心与纵向节奏 ---------- */
+@media (min-width: 1400px) {
+  .wrap { --gutter: 48px; }
+  .sec { padding: clamp(96px, 8vw, 150px) 0; }
+  .sec-head { margin-bottom: clamp(44px, 4.4vw, 72px); }
+}
+
 /* ---------- motion preferences ---------- */
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .reveal { opacity: 1 !important; transform: none !important; transition: none !important; }
   .tl-fill { transition: none; }
   .hc-live .dot, .scroll-cue i::after { animation: none; }
+  .boot-line, .btn::after, .citem::before { display: none; }
+  .pcard, .contact-card { background-image: none; }
   * { animation-duration: .001ms !important; animation-iteration-count: 1 !important; }
 }
 
 /* ---------- print ---------- */
 @media print {
-  .nav, .scroll-cue, .hero-canvas, .bg3d, .modal, .contact-actions { display: none !important; }
+  .nav, .scroll-cue, .hero-canvas, .bg3d, .modal, .contact-actions, .boot-line { display: none !important; }
   body { background: #fff; color: #000; }
   .sec { padding: 24px 0; break-inside: avoid; }
   .reveal { opacity: 1 !important; transform: none !important; }
