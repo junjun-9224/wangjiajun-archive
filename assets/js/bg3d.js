@@ -18,6 +18,12 @@
 
   var BUCKETS = 6; /* 按景深分 6 档透明度，减少 stroke 次数 */
 
+  /* 滚动位置缓存：只在 scroll 事件里读一次，渲染时直接用 */
+  var scrollY = window.pageYOffset || window.scrollY || 0;
+  window.addEventListener('scroll', function () {
+    scrollY = window.pageYOffset || window.scrollY || 0;
+  }, { passive: true });
+
   /* ---------- 调色板：直接读 CSS 变量，随主题切换同步 ---------- */
   var palette = { ink: '21,18,15', accent: '200,64,30', fg: '244,239,230', acc2: '255,106,61' };
 
@@ -154,6 +160,12 @@
     this.pty = 0;
     this.tx = 0;
     this.ty = 0;
+    this.top = 0;
+    this.hgt = 0;
+    this.soft = null;
+    this.lastScroll = scrollY;
+    this.vel = 0;
+    this.extra = 0;
     this.bI = [];
     this.bA = [];
     for (var i = 0; i < BUCKETS; i++) {
@@ -178,6 +190,9 @@
     this.h = h;
     this.dpr = dpr;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    var box = cv.getBoundingClientRect();
+    this.top = box.top + (window.pageYOffset || window.scrollY || 0);
+    this.hgt = box.height;
     this.build();
     return true;
   };
@@ -206,15 +221,35 @@
     sc.tx += (sc.ptx - sc.tx) * 0.07;
     sc.ty += (sc.pty - sc.ty) * 0.07;
 
+    /* 滚动视差：以「视口中线」为基准，背景比内容慢半拍 */
+    var vh = window.innerHeight || 1;
+    var lim = vh * 0.9;
+    var target = (scrollY + vh * 0.5) - (sc.top + sc.hgt * 0.5);
+    if (target > lim) target = lim;
+    else if (target < -lim) target = -lim;
+    if (sc.soft === null) sc.soft = target;
+    sc.soft += (target - sc.soft) * 0.12;
+    var prog = sc.soft;
+    var fade = 1 - 0.5 * Math.min(1, Math.abs(prog) / lim);
+
+    /* 滚动速度 → 额外自转：滚得越快转得越急，停下即恢复常态 */
+    var dv = scrollY - sc.lastScroll;
+    sc.lastScroll = scrollY;
+    if (dv > 420) dv = 420;
+    else if (dv < -420) dv = -420;
+    sc.vel += (dv - sc.vel) * 0.18;
+    sc.extra += sc.vel * 0.0013;
+
     var time = reduced ? 0 : ts;
-    var ay = lay.spin + time * sc.cfg.speed + sc.tx * 0.2;
+    var ay = lay.spin + time * sc.cfg.speed + sc.tx * 0.2 + sc.extra;
     var ax = lay.tilt + sc.ty * 0.14;
 
     var cY = Math.cos(ay), sY = Math.sin(ay);
     var cX = Math.cos(ax), sX = Math.sin(ax);
     var v = mesh.v;
     var px = sc.px, py = sc.py, pz = sc.pz;
-    var R = lay.r, cx = lay.cx, cy = lay.cy, dist = lay.dist;
+    var par = sc.cfg.par || 0;
+    var R = lay.r, cx = lay.cx, cy = lay.cy + prog * par, dist = lay.dist;
     var n = v.length / 3;
     var i, x, y, z, x1, z1, y2, z2, f;
 
@@ -264,6 +299,8 @@
     var cAcc = onDark ? palette.acc2 : palette.accent;
     var aI = sc.cfg.alpha;
     var aA = sc.cfg.alphaAccent;
+    var aI0 = aI[0] * fade, aI1 = aI[1] * fade;
+    var aA0 = aA[0] * fade, aA1 = aA[1] * fade;
 
     ctx.lineWidth = sc.cfg.lineWidth || 1;
     ctx.lineCap = 'round';
@@ -280,7 +317,7 @@
           ctx.moveTo(arr[j], arr[j + 1]);
           ctx.lineTo(arr[j + 2], arr[j + 3]);
         }
-        ctx.strokeStyle = 'rgba(' + cInk + ',' + (aI[0] + (aI[1] - aI[0]) * q).toFixed(3) + ')';
+        ctx.strokeStyle = 'rgba(' + cInk + ',' + (aI0 + (aI1 - aI0) * q).toFixed(3) + ')';
         ctx.stroke();
       }
 
@@ -292,7 +329,7 @@
           ctx.moveTo(arr[j], arr[j + 1]);
           ctx.lineTo(arr[j + 2], arr[j + 3]);
         }
-        ctx.strokeStyle = 'rgba(' + cAcc + ',' + (aA[0] + (aA[1] - aA[0]) * q).toFixed(3) + ')';
+        ctx.strokeStyle = 'rgba(' + cAcc + ',' + (aA0 + (aA1 - aA0) * q).toFixed(3) + ')';
         ctx.stroke();
       }
     }
@@ -306,7 +343,7 @@
         if (t < 0.5) continue; /* 只画正面，避免背面噪点 */
         ctx.beginPath();
         ctx.arc(px[ni], py[ni], 0.9 + t * 1.6, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(' + cAcc + ',' + (0.12 + (t - 0.5) * 0.62).toFixed(3) + ')';
+        ctx.fillStyle = 'rgba(' + cAcc + ',' + ((0.12 + (t - 0.5) * 0.62) * fade).toFixed(3) + ')';
         ctx.fill();
       }
     }
@@ -333,6 +370,8 @@
 
   function start(sc) {
     if (reduced || doc.hidden || sc.raf) return;
+    sc.lastScroll = scrollY;
+    sc.soft = null; /* 恢复时直接对齐，避免从旧值滑过来 */
     sc.raf = window.requestAnimationFrame(function (t) {
       loop(sc, t);
     });
@@ -394,6 +433,7 @@
     lineWidth: 1,
     alpha: [0.055, 0.235],
     alphaAccent: [0.10, 0.38],
+    par: 0.2,
     parallax: true,
     layout: function (w, h) {
       var phone = w < 760;
@@ -441,6 +481,7 @@
     lineWidth: 1,
     alpha: [0.035, 0.145],
     alphaAccent: [0.07, 0.22],
+    par: 0.16,
     parallax: false,
     layout: function (w, h) {
       var narrow = w < 760;

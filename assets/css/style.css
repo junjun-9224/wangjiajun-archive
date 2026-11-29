@@ -381,6 +381,15 @@ body.nav-open .menu-btn span:last-child { transform: translate(-50%, -50%) rotat
    ============================================================ */
 .sec { position: relative; padding: clamp(72px, 9vw, 132px) 0; }
 .sec-alt { background: var(--paper-2); border-block: 1px solid var(--line); }
+/* 交替区块上下缘的柔化渐变，滚动经过时产生「沉降」层次 */
+.sec-alt::before {
+  content: "";
+  position: absolute; inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(to bottom, color-mix(in srgb, var(--ink) 4.5%, transparent), transparent 16%),
+    linear-gradient(to top, color-mix(in srgb, var(--ink) 4.5%, transparent), transparent 16%);
+}
 
 .sec-head {
   display: grid; grid-template-columns: auto 1fr auto;

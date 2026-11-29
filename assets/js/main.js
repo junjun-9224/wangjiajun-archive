@@ -345,6 +345,13 @@
     var colors = { ink: '21,18,15', accent: '200,64,30' };
     var isInk = false;
 
+    /* 滚动缓存 + 缓动值：视差用，避免每帧读布局 */
+    var scrollY = window.pageYOffset || window.scrollY || 0;
+    var softScroll = scrollY;
+    window.addEventListener('scroll', function () {
+      scrollY = window.pageYOffset || window.scrollY || 0;
+    }, { passive: true });
+
     /* 指针：目标 / 缓动 / 光晕强度 */
     var pointer = { x: -9999, y: -9999, ex: 0, ey: 0, glow: 0, on: false };
 
@@ -414,7 +421,8 @@
               sd: Math.random() * TAU,
               df: cfg.drift * (.55 + Math.random() * .9),
               acc: Math.random() < cfg.acc,
-              spark: L > 0 && Math.random() < 0.014
+              spark: L > 0 && Math.random() < 0.014,
+              lvf: L === 0 ? 0.3 : L === 1 ? 0.62 : 1
             });
           }
         }
@@ -438,6 +446,11 @@
       }
       var lens = pointer.glow > 0.02;
 
+      /* 滚动视差：整片点阵比内容慢半拍，越近的层位移越大 */
+      softScroll += (scrollY - softScroll) * 0.12;
+      var shift = Math.min(Math.max(softScroll, 0), 900) * 0.22;
+      var fade = 1 - 0.55 * Math.min(1, Math.max(softScroll, 0) / 900);
+
       for (i = 0; i < buckets.length; i++) buckets[i].length = 0;
       near.length = 0;
 
@@ -448,8 +461,8 @@
       for (k = 0; k < dots.length; k++) {
         d = dots[k];
         var x = d.x + Math.sin(t * d.sp + d.sd) * d.df;
-        var y = d.y + Math.cos(t * d.sp * .78 + d.sd * 1.7) * d.df;
-        var a = d.a * (0.76 + 0.24 * Math.sin(t * d.sp * 1.5 + d.sd * 2.1 + (x + y) * 0.004));
+        var y = d.y + Math.cos(t * d.sp * .78 + d.sd * 1.7) * d.df + shift * d.lvf;
+        var a = d.a * (0.76 + 0.24 * Math.sin(t * d.sp * 1.5 + d.sd * 2.1 + (x + y) * 0.004)) * fade;
         var r = d.r;
         var acc = d.acc;
 
@@ -559,6 +572,7 @@
     function startLoop() {
       if (rafId || reduceMotion) return;
       lastTs = 0;
+      softScroll = scrollY;
       rafId = window.requestAnimationFrame(draw);
     }
 
