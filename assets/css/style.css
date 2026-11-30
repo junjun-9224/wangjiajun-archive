@@ -380,15 +380,22 @@ body.nav-open .menu-btn span:last-child { transform: translate(-50%, -50%) rotat
    SECTION SHELL
    ============================================================ */
 .sec { position: relative; padding: clamp(72px, 9vw, 132px) 0; }
-.sec-alt { background: var(--paper-2); border-block: 1px solid var(--line); }
-/* 交替区块上下缘的柔化渐变，滚动经过时产生「沉降」层次 */
-.sec-alt::before {
-  content: "";
-  position: absolute; inset: 0;
-  pointer-events: none;
+/* 暖色侧光：相邻区块左右交替，形成明暗节奏 */
+.sec {
+  background-image: radial-gradient(62% 40% at 88% 0%,
+    color-mix(in srgb, var(--accent) 6%, transparent), transparent 72%);
+}
+.sec-alt {
   background:
-    linear-gradient(to bottom, color-mix(in srgb, var(--ink) 4.5%, transparent), transparent 16%),
-    linear-gradient(to top, color-mix(in srgb, var(--ink) 4.5%, transparent), transparent 16%);
+    linear-gradient(180deg,
+      color-mix(in srgb, var(--ink) 4.5%, transparent) 0%,
+      transparent 15%,
+      transparent 85%,
+      color-mix(in srgb, var(--ink) 4.5%, transparent) 100%),
+    radial-gradient(62% 44% at 12% 0%,
+      color-mix(in srgb, var(--accent) 6%, transparent), transparent 74%),
+    var(--paper-2);
+  border-block: 1px solid var(--line);
 }
 
 .sec-head {
@@ -853,6 +860,10 @@ body.nav-open .menu-btn span:last-child { transform: translate(-50%, -50%) rotat
   transition: background-color .5s var(--ease), color .5s var(--ease);
 }
 .contact .sec-head { border-bottom-color: var(--contact-line); }
+.contact .sec-head::before {
+  -webkit-text-stroke-color: color-mix(in srgb, var(--contact-fg) 20%, transparent);
+}
+.contact .sec-head::after { background: var(--contact-accent); }
 .contact .sec-title { color: var(--contact-fg); }
 .contact .sec-index, .contact .sec-note { color: var(--contact-muted); }
 .contact .sec-note { opacity: .8; }
@@ -1072,11 +1083,11 @@ html[data-theme="ink"] .hero::before {
 .pcard {
   background-color: var(--surface);
   background-image: radial-gradient(420px circle at var(--mx) var(--my),
-    color-mix(in srgb, var(--accent) 9%, transparent), transparent 62%);
+    color-mix(in srgb, var(--accent) 13%, transparent), transparent 62%);
 }
 .contact-card {
   background-image: radial-gradient(400px circle at var(--mx) var(--my),
-    color-mix(in srgb, var(--contact-accent) 13%, transparent), transparent 64%);
+    color-mix(in srgb, var(--contact-accent) 17%, transparent), transparent 64%);
 }
 
 /* ---------- 按钮：扫光 / 箭头 / 按下 ---------- */
@@ -1113,6 +1124,207 @@ html[data-theme="ink"] .hero::before {
 .hero-lead, .contact-desc, .about-copy p, .modal-body p { text-wrap: pretty; }
 .stat-label { letter-spacing: .01em; }
 .hero-name { font-kerning: normal; }
+
+/* ============================================================
+   AESTHETIC — 版面视觉密度
+   ============================================================ */
+
+/* ---------- 区块标题：序号水印 + 强调短线 ---------- */
+.sec-head { position: relative; }
+.sec-head::before {
+  content: attr(data-idx);
+  position: absolute;
+  left: 50%; bottom: -.13em;
+  transform: translateX(-50%);
+  font-family: "Times New Roman", Georgia, "Songti SC", serif;
+  font-weight: 700;
+  font-size: clamp(88px, 11vw, 156px);
+  line-height: 1;
+  letter-spacing: -.02em;
+  font-variant-numeric: lining-nums;
+  font-feature-settings: "lnum" 1;
+  color: transparent;
+  -webkit-text-stroke: 1px color-mix(in srgb, var(--ink) 16%, transparent);
+  pointer-events: none;
+  user-select: none;
+}
+/* 分隔线左端压一段朱红，给每个区块一个视觉锚点 */
+.sec-head::after {
+  content: "";
+  position: absolute; left: 0; bottom: -1px;
+  width: 54px; height: 3px;
+  background: var(--accent);
+}
+.sec-index { position: relative; padding-left: 28px; }
+.sec-index::before {
+  content: "";
+  position: absolute; left: 0; top: 50%;
+  width: 20px; height: 1px;
+  background: var(--accent);
+  transform: translateY(-50%);
+}
+
+/* ---------- 标题墨色渐变（无支持时保持纯色） ---------- */
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .hero-name, .sec-title {
+    background-image: linear-gradient(178deg,
+      var(--ink) 6%,
+      color-mix(in srgb, var(--ink) 72%, transparent) 97%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+  }
+}
+
+/* ---------- 首屏角色标签 ---------- */
+.hero-roles { gap: 8px; }
+.hero-roles .bar { display: none; }
+.hero-roles > span:not(.bar) {
+  padding: 5px 11px;
+  border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+  font-size: 12px; letter-spacing: .02em;
+  transition: border-color .3s var(--ease), background-color .3s var(--ease);
+}
+.hero-roles > span:not(.bar):hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* ---------- 数据条：刻度 + 朱红数字 ---------- */
+.stat { position: relative; }
+.stat::before {
+  content: "";
+  position: absolute; left: 0; top: 8px;
+  width: 20px; height: 2px;
+  background: var(--accent);
+}
+.stat + .stat::before { left: 22px; }
+.stat-num { color: var(--accent); }
+
+/* ---------- 卡片：表面渐变 + 内高光 ---------- */
+.pillar, .skill {
+  background-image: linear-gradient(158deg,
+    color-mix(in srgb, var(--paper) 62%, transparent), transparent 58%);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 6%, transparent);
+  transition: transform .35s var(--ease), box-shadow .35s var(--ease), border-color .35s var(--ease);
+}
+.pillar:hover, .skill:hover {
+  transform: translateY(-3px);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ink) 8%, transparent),
+    0 20px 34px -30px rgba(0, 0, 0, .45);
+}
+html[data-theme="ink"] .pillar,
+html[data-theme="ink"] .skill {
+  background-image: linear-gradient(158deg,
+    color-mix(in srgb, var(--ink) 7%, transparent), transparent 58%);
+}
+.pcard {
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ink) 6%, transparent),
+    0 14px 30px -28px rgba(0, 0, 0, .38);
+}
+.pcard:hover {
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ink) 8%, transparent),
+    0 26px 48px -34px rgba(0, 0, 0, .55);
+}
+
+/* ---------- 标签：底色微填充 ---------- */
+.pc-tags li, .tags li, .pillar-tags li {
+  background-color: color-mix(in srgb, var(--ink) 4%, transparent);
+  transition: border-color .25s var(--ease), color .25s var(--ease), background-color .25s var(--ease);
+}
+.pc-tags li:hover, .tags li:hover, .pillar-tags li:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background-color: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* ---------- 时间线：类别着色 ---------- */
+.tl-item[data-cat="intern"]::before { border-color: var(--accent); }
+.tl-item[data-cat="project"]::before {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong));
+}
+.tl-item[data-cat="honor"]::before {
+  border-color: color-mix(in srgb, var(--ink) 55%, var(--line-strong));
+}
+
+/* ---------- 能力链：四步流程做成"编号卡" ---------- */
+.pipe-step {
+  position: relative;
+  border-top: 0;
+  padding: 24px 20px 26px;
+  transition: background-color .35s var(--ease);
+}
+.pipe-step::before {
+  content: "";
+  position: absolute; left: 0; right: 0; top: 0; height: 2px;
+  background: linear-gradient(90deg,
+    var(--accent) 0%,
+    color-mix(in srgb, var(--accent) 42%, transparent) 34%,
+    color-mix(in srgb, var(--accent) 6%, transparent) 100%);
+}
+.pipe-step:hover { background-color: color-mix(in srgb, var(--accent) 4%, transparent); }
+.pipe-i {
+  display: block;
+  font-family: var(--font-serif);
+  font-style: italic; font-weight: 700;
+  font-size: 25px; line-height: 1; letter-spacing: 0;
+  color: color-mix(in srgb, var(--accent) 72%, transparent);
+}
+.pipe-step h4 { margin: 10px 0 7px; }
+.pipe-arrow {
+  background: color-mix(in srgb, var(--accent) 34%, var(--line-strong));
+}
+.pipe-arrow::after {
+  border-left-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong));
+}
+html[data-theme="ink"] .pipe-step:hover { background-color: color-mix(in srgb, var(--accent) 7%, transparent); }
+
+/* ---------- 荣誉卡：折角标记 + 顶部朱红进线 ---------- */
+.honor.hi {
+  background-image: linear-gradient(162deg,
+    color-mix(in srgb, var(--ink) 3.4%, transparent), transparent 52%);
+}
+.honor.hi::before {
+  content: "";
+  position: absolute; left: 0; top: 0;
+  width: 0; height: 2px;
+  background: var(--accent);
+  transition: width .5s var(--ease);
+}
+.honor.hi:hover::before { width: 100%; }
+.honor.hi::after {
+  content: "";
+  position: absolute; right: 0; top: 0;
+  width: 0; height: 0;
+  border-top: 17px solid color-mix(in srgb, var(--accent) 26%, transparent);
+  border-left: 17px solid transparent;
+  transition: border-top-color .35s var(--ease);
+}
+.honor.hi:hover::after {
+  border-top-color: color-mix(in srgb, var(--accent) 62%, transparent);
+}
+
+/* ---------- 实习行：日期前加刻度 ---------- */
+.exp-time { display: flex; align-items: center; gap: 9px; }
+.exp-time::before {
+  content: "";
+  width: 14px; height: 1px; flex: none;
+  background: var(--accent); opacity: .55;
+  transition: width .4s var(--ease), opacity .4s var(--ease);
+}
+.exp:hover .exp-time::before { width: 22px; opacity: 1; }
+
+/* ---------- 全局细节 ---------- */
+::selection {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  color: var(--ink);
+}
+.sec, .hero { scroll-margin-top: calc(var(--nav-h) - 40px); }
 
 /* ============================================================
    RESPONSIVE
@@ -1182,6 +1394,7 @@ html[data-theme="ink"] .hero::before {
   .hero-name { font-size: clamp(52px, 16vw, 82px); }
   .hero-lead { font-size: 14px; }
   .sec-head { grid-template-columns: auto 1fr; row-gap: 6px; }
+  .sec-head::before { display: none; }
   .sec-note { grid-column: 1 / -1; text-align: left; }
 
   .tl-rail { left: 3px; }
@@ -1243,12 +1456,18 @@ html[data-theme="ink"] .hero::before {
   .hc-live .dot, .scroll-cue i::after { animation: none; }
   .boot-line, .btn::after, .citem::before { display: none; }
   .pcard, .contact-card { background-image: none; }
+  .pillar, .skill, .pipe-step, .exp-time::before,
+  .honor.hi::before, .honor.hi::after { transition: none; }
+  .pillar:hover, .skill:hover { transform: none; }
   * { animation-duration: .001ms !important; animation-iteration-count: 1 !important; }
 }
 
 /* ---------- print ---------- */
 @media print {
   .nav, .scroll-cue, .hero-canvas, .bg3d, .modal, .contact-actions, .boot-line { display: none !important; }
+  .sec-head::before, .sec-head::after { display: none !important; }
+  .sec { background-image: none; }
+  .sec-alt { background: #fff; }
   body { background: #fff; color: #000; }
   .sec { padding: 24px 0; break-inside: avoid; }
   .reveal { opacity: 1 !important; transform: none !important; }
