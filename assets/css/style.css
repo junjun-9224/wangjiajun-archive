@@ -865,6 +865,14 @@ body.nav-open .menu-btn span:last-child { transform: translate(-50%, -50%) rotat
 }
 .contact .sec-head::after { background: var(--contact-accent); }
 .contact .sec-title { color: var(--contact-fg); }
+/* 联系区反色：渐变裁切必须换用 contact-fg，否则深底上是深色不可见 */
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .contact .sec-title {
+    background-image: linear-gradient(178deg,
+      var(--contact-fg) 8%,
+      color-mix(in srgb, var(--contact-fg) 74%, transparent) 96%);
+  }
+}
 .contact .sec-index, .contact .sec-note { color: var(--contact-muted); }
 .contact .sec-note { opacity: .8; }
 
@@ -1327,6 +1335,145 @@ html[data-theme="ink"] .pipe-step:hover { background-color: color-mix(in srgb, v
 .sec, .hero { scroll-margin-top: calc(var(--nav-h) - 40px); }
 
 /* ============================================================
+   横向文字带（marquee）
+   ============================================================ */
+.mq {
+  position: relative;
+  overflow: hidden;
+  padding: 13px 0 14px;
+  background:
+    linear-gradient(180deg,
+      color-mix(in srgb, var(--ink) 3%, transparent),
+      transparent 40%, transparent 60%,
+      color-mix(in srgb, var(--ink) 3%, transparent)),
+    var(--paper-2);
+  border-block: 1px solid var(--line);
+}
+.mq-track {
+  display: flex;
+  width: max-content;
+  animation: mqRoll 46s linear infinite;
+  will-change: transform;
+}
+.mq-set {
+  display: flex;
+  align-items: center;
+  flex: none;
+  white-space: nowrap;
+}
+.mq-set > * { flex: none; }
+.mq-set b {
+  font-size: 13px; font-weight: 600;
+  letter-spacing: .015em;
+  color: var(--ink);
+}
+.mq-set em {
+  font-family: var(--font-mono); font-style: normal;
+  font-size: 9.5px; letter-spacing: .2em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.mq-set i {
+  display: block;
+  width: 3px; height: 3px;
+  margin: 0 18px;
+  background: var(--accent);
+  transform: rotate(45deg);
+  opacity: .7;
+}
+.mq:hover .mq-track { animation-play-state: paused; }
+.mq-pause .mq-track { animation-play-state: paused; }
+
+@keyframes mqRoll {
+  from { transform: translate3d(0, 0, 0); }
+  to   { transform: translate3d(-33.3333%, 0, 0); }
+}
+
+/* 反向深色带：与联系区同色，作为过渡 */
+.mq-dark {
+  background:
+    linear-gradient(180deg,
+      rgba(0, 0, 0, .16),
+      transparent 45%, transparent 55%,
+      rgba(0, 0, 0, .16)),
+    var(--contact-bg);
+  border-block-color: var(--contact-line);
+}
+.mq-dark .mq-set b { color: var(--contact-fg); }
+.mq-dark .mq-set em { color: var(--contact-muted); }
+.mq-dark .mq-set i { background: var(--contact-accent); }
+.mq-rev .mq-track {
+  animation-direction: reverse;
+  animation-duration: 38s;
+}
+
+/* ============================================================
+   自定义光标（仅精确指针设备启用）
+   ============================================================ */
+html.cur-on,
+html.cur-on * { cursor: none !important; }
+html.cur-on input,
+html.cur-on textarea,
+html.cur-on select { cursor: auto !important; }
+
+.cur {
+  position: fixed;
+  left: 0; top: 0;
+  z-index: 10000;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .3s var(--ease);
+}
+html.cur-live .cur { opacity: 1; }
+
+.cur-dot {
+  width: 5px; height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  transition: opacity .22s var(--ease), background-color .3s var(--ease);
+}
+html.cur-dark .cur-dot { background: var(--contact-accent); }
+html.cur-hot .cur-dot { opacity: 0; }
+
+.cur-ring { width: 0; height: 0; }
+.cur-ring > i {
+  position: absolute; left: 0; top: 0;
+  width: 30px; height: 30px;
+  margin: -15px 0 0 -15px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--ink) 45%, transparent);
+  transition: transform .34s var(--ease),
+              border-color .3s var(--ease),
+              background-color .3s var(--ease);
+}
+html.cur-dark .cur-ring > i {
+  border-color: color-mix(in srgb, var(--contact-fg) 45%, transparent);
+}
+html.cur-hot .cur-ring > i {
+  transform: scale(1.95);
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
+}
+html.cur-hot.cur-dark .cur-ring > i {
+  border-color: var(--contact-accent);
+  background-color: transparent;
+}
+html.cur-press .cur-ring > i { transform: scale(.68); }
+
+.cur-lbl {
+  position: absolute; left: 0; top: 0;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-mono);
+  font-size: 8.5px; letter-spacing: .1em;
+  color: var(--accent);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity .2s var(--ease), color .3s var(--ease);
+}
+html.cur-dark .cur-lbl { color: var(--contact-accent); }
+.cur-ring.has-lbl .cur-lbl { opacity: 1; }
+
+/* ============================================================
    RESPONSIVE
    ============================================================ */
 @media (max-width: 1080px) {
@@ -1459,12 +1606,15 @@ html[data-theme="ink"] .pipe-step:hover { background-color: color-mix(in srgb, v
   .pillar, .skill, .pipe-step, .exp-time::before,
   .honor.hi::before, .honor.hi::after { transition: none; }
   .pillar:hover, .skill:hover { transform: none; }
+  .mq-track { animation: none !important; }
   * { animation-duration: .001ms !important; animation-iteration-count: 1 !important; }
 }
 
 /* ---------- print ---------- */
 @media print {
   .nav, .scroll-cue, .hero-canvas, .bg3d, .modal, .contact-actions, .boot-line { display: none !important; }
+  .mq { display: none !important; }
+  .cur { display: none !important; }
   .sec-head::before, .sec-head::after { display: none !important; }
   .sec { background-image: none; }
   .sec-alt { background: #fff; }

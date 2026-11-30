@@ -1,8 +1,8 @@
 /* ============================================================
    个人数据档案 · 3D 线框背景层
    零依赖：手写透视投影 + Canvas 2D 描线
-   - 首屏：经纬线球体 + 双轨道环 + 表面数据点
-   - 联系区：经线球体 + 单轨道环（贴右侧出血）
+   - 首屏：经纬线球体 + 三轨道环（含虚线环）+ 沿轨卫星 + 表面节点与连线
+   - 联系区：经线球体 + 双轨道环（贴右侧出血）
    性能：30fps 上限 / IntersectionObserver 离屏暂停 / 标签页隐藏暂停
          / 低端屏降级 / prefers-reduced-motion 仅渲染静态帧
    ============================================================ */
@@ -11,6 +11,7 @@
 
   var doc = document;
   var docEl = doc.documentElement;
+  var TAU = Math.PI * 2;
   var reduced = false;
   try {
     reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -48,15 +49,18 @@
 
   /* ---------- 几何 ---------- */
   function Mesh() {
-    this.v = [];   /* 顶点：x,y,z 平铺 */
-    this.s = [];   /* 折线：[[索引...], 是否强调色] */
+    this.v = [];      /* 顶点：x,y,z 平铺 */
+    this.s = [];      /* 折线：[[索引...], 是否强调色, 是否虚线] */
+    this.nodes = [];  /* 表面节点顶点索引 */
+    this.orbits = []; /* 需要跑卫星的轨道定义 */
+    this.arcs = [];   /* 节点连线：[起点, 终点, 控制点] */
   }
   Mesh.prototype.pt = function (x, y, z) {
     this.v.push(x, y, z);
     return this.v.length / 3 - 1;
   };
-  Mesh.prototype.line = function (idx, accent) {
-    if (idx.length > 1) this.s.push([idx, !!accent]);
+  Mesh.prototype.line = function (idx, accent, dash) {
+    if (idx.length > 1) this.s.push([idx, !!accent, !!dash]);
   };
 
   /* 球体：经纬线 */
@@ -97,15 +101,42 @@
     }
 
     var nodes = [];
+    var pts = null;
     if (o.nodes) {
-      var pts = surfaceNodes(o.nodes, 17);
+      pts = surfaceNodes(o.nodes, 17);
       for (i = 0; i < pts.length; i++) {
         nodes.push(mesh.pt(pts[i][0], pts[i][1], pts[i][2]));
       }
     }
 
     mesh.nodes = nodes;
+    mesh.arcs = buildArcs(mesh, pts, nodes, o.arcs);
     return mesh;
+  }
+
+  /* 球面节点之间的连线：控制点沿法线外推，投影后是一段向外鼓起的弧 */
+  function buildArcs(mesh, pts, nodes, count) {
+    var out = [];
+    if (!count || !pts || pts.length < 3) return out;
+    var s = 41;
+    function rnd() {
+      s = (s * 9301 + 49297) % 233280;
+      return s / 233280;
+    }
+    for (var i = 0; i < count; i++) {
+      var ia = (rnd() * pts.length) | 0;
+      var ib = (rnd() * pts.length) | 0;
+      if (ia === ib) ib = (ib + 1) % pts.length;
+      var A = pts[ia], B = pts[ib];
+      var mx = (A[0] + B[0]) * 0.5;
+      var my = (A[1] + B[1]) * 0.5;
+      var mz = (A[2] + B[2]) * 0.5;
+      var ml = Math.sqrt(mx * mx + my * my + mz * mz) || 1;
+      var lift = 1.24;
+      var ci = mesh.pt(mx / ml * lift, my / ml * lift, mz / ml * lift);
+      out.push([nodes[ia], nodes[ib], ci]);
+    }
+    return out;
   }
 
   /* 倾斜圆环（轨道） */
@@ -114,14 +145,15 @@
     var cx1 = Math.cos(o.tiltX), sx1 = Math.sin(o.tiltX);
     var cz = Math.cos(o.tiltZ), sz = Math.sin(o.tiltZ);
     for (var i = 0; i <= o.seg; i++) {
-      var a = (i / o.seg) * Math.PI * 2;
+      var a = (i / o.seg) * TAU;
       var x = Math.cos(a) * o.r;
       var z = Math.sin(a) * o.r;
       var y1 = -z * sx1;
       var z1 = z * cx1;
       idx.push(mesh.pt(x * cz - y1 * sz, x * sz + y1 * cz, z1));
     }
-    mesh.line(idx, !!o.accent);
+    mesh.line(idx, !!o.accent, !!o.dash);
+    if (o.sat) mesh.orbits.push(o);
   }
 
   /* 球面均匀散布点（固定种子，尺寸变化时不跳） */
@@ -168,6 +200,8 @@
     this.extra = 0;
     this.bI = [];
     this.bA = [];
+    this.haloG = null;
+    this.haloKey = '';
     for (var i = 0; i < BUCKETS; i++) {
       this.bI.push([]);
       this.bA.push([]);
@@ -280,6 +314,7 @@
     var prog = sc.progress;
     var s, k, idx, lim, p0, p1, t, b, arr;
     for (s = 0; s < strips.length; s++) {
+      if (strips[s][2]) continue; /* 虚线环单独描，不参与合批 */
       idx = strips[s][0];
       arr = strips[s][1] ? bA : bI;
       lim = Math.max(2, Math.ceil(idx.length * prog));
@@ -301,6 +336,26 @@
     var aA = sc.cfg.alphaAccent;
     var aI0 = aI[0] * fade, aI1 = aI[1] * fade;
     var aA0 = aA[0] * fade, aA1 = aA[1] * fade;
+
+    /* 中心光晕：单位圆渐变，靠 scale 复用，避免逐帧创建 */
+    if (!sc.haloG || sc.haloKey !== cAcc) {
+      var hg = ctx.createRadialGradient(0, 0, 0.01, 0, 0, 1);
+      hg.addColorStop(0, 'rgba(' + cAcc + ',0.055)');
+      hg.addColorStop(0.38, 'rgba(' + cAcc + ',0.026)');
+      hg.addColorStop(0.66, 'rgba(' + cAcc + ',0.008)');
+      hg.addColorStop(1, 'rgba(' + cAcc + ',0)');
+      sc.haloG = hg;
+      sc.haloKey = cAcc;
+    }
+    ctx.save();
+    ctx.globalAlpha = fade;
+    ctx.translate(cx, cy);
+    ctx.scale(R * 2.35, R * 2.35);
+    ctx.fillStyle = sc.haloG;
+    ctx.beginPath();
+    ctx.arc(0, 0, 1, 0, TAU);
+    ctx.fill();
+    ctx.restore();
 
     ctx.lineWidth = sc.cfg.lineWidth || 1;
     ctx.lineCap = 'round';
@@ -334,16 +389,126 @@
       }
     }
 
-    /* 表面数据点 */
+    /* 近景辉光：最近两档再描一遍粗线，低透明度做出光的扩散 */
+    var baseLW = sc.cfg.lineWidth || 1;
+    ctx.lineWidth = baseLW * 2.8;
+    for (b = BUCKETS - 2; b < BUCKETS; b++) {
+      q = (b + 0.5) / BUCKETS;
+      arr = bI[b];
+      len = arr.length;
+      if (len) {
+        ctx.beginPath();
+        for (j = 0; j < len; j += 4) {
+          ctx.moveTo(arr[j], arr[j + 1]);
+          ctx.lineTo(arr[j + 2], arr[j + 3]);
+        }
+        ctx.strokeStyle = 'rgba(' + cInk + ',' + ((aI0 + (aI1 - aI0) * q) * 0.3).toFixed(3) + ')';
+        ctx.stroke();
+      }
+      arr = bA[b];
+      len = arr.length;
+      if (len) {
+        ctx.beginPath();
+        for (j = 0; j < len; j += 4) {
+          ctx.moveTo(arr[j], arr[j + 1]);
+          ctx.lineTo(arr[j + 2], arr[j + 3]);
+        }
+        ctx.strokeStyle = 'rgba(' + cAcc + ',' + ((aA0 + (aA1 - aA0) * q) * 0.3).toFixed(3) + ')';
+        ctx.stroke();
+      }
+    }
+    ctx.lineWidth = baseLW;
+
+    /* 虚线轨道环 */
+    for (s = 0; s < strips.length; s++) {
+      if (!strips[s][2]) continue;
+      idx = strips[s][0];
+      lim = Math.max(2, Math.ceil(idx.length * prog));
+      ctx.save();
+      ctx.setLineDash([3, 8]);
+      ctx.beginPath();
+      for (k = 0; k < lim - 1; k++) {
+        ctx.moveTo(px[idx[k]], py[idx[k]]);
+        ctx.lineTo(px[idx[k + 1]], py[idx[k + 1]]);
+      }
+      ctx.strokeStyle = 'rgba(' + cInk + ',' + (aI1 * 0.58).toFixed(3) + ')';
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    /* 节点之间的连线 */
+    var arcs = mesh.arcs;
+    if (arcs && arcs.length) {
+      ctx.lineWidth = 0.9;
+      for (i = 0; i < arcs.length; i++) {
+        var A = arcs[i][0], B = arcs[i][1], C = arcs[i][2];
+        t = (pz[A] + pz[B]) * 0.5;
+        if (t < 0.36) continue; /* 背面的弧不画，避免穿模 */
+        ctx.beginPath();
+        ctx.moveTo(px[A], py[A]);
+        ctx.quadraticCurveTo(px[C], py[C], px[B], py[B]);
+        ctx.strokeStyle = 'rgba(' + cAcc + ',' + (((t - 0.36) / 0.64) * 0.42 * fade).toFixed(3) + ')';
+        ctx.stroke();
+      }
+      ctx.lineWidth = baseLW;
+    }
+
+    /* 沿轨卫星：小亮点带外晕 */
+    var orbs = mesh.orbits;
+    if (orbs && orbs.length) {
+      for (i = 0; i < orbs.length; i++) {
+        var o = orbs[i];
+        var ang = o.phase + time * o.sat * 0.001;
+        var oX = Math.cos(ang) * o.r;
+        var oZ = Math.sin(ang) * o.r;
+        var ocx = Math.cos(o.tiltX), osx = Math.sin(o.tiltX);
+        var ocz = Math.cos(o.tiltZ), osz = Math.sin(o.tiltZ);
+        var qy = -oZ * osx;
+        var qz = oZ * ocx;
+        var wX = oX * ocz - qy * osz;
+        var wY = oX * osz + qy * ocz;
+        var wZ = qz;
+
+        var sX1 = wX * cY + wZ * sY;
+        var sZ1 = wZ * cY - wX * sY;
+        var sY2 = wY * cX - sZ1 * sX;
+        var sZ2 = wY * sX + sZ1 * cX;
+        var sF = dist / (dist - sZ2);
+        var spx = cx + sX1 * sF * R;
+        var spy = cy - sY2 * sF * R;
+        var st = (sZ2 + 1) * 0.5;
+        var sr = 1.3 + st * 2.3;
+        var sa = (0.18 + st * 0.72) * fade;
+
+        /* 细环 + 实心核，比模糊光斑更"工程图" */
+        ctx.beginPath();
+        ctx.arc(spx, spy, sr * 2.6, 0, TAU);
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(' + cAcc + ',' + (sa * 0.4).toFixed(3) + ')';
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(spx, spy, sr * 0.62, 0, TAU);
+        ctx.fillStyle = 'rgba(' + cAcc + ',' + sa.toFixed(3) + ')';
+        ctx.fill();
+      }
+      ctx.lineWidth = baseLW;
+    }
+
+    /* 表面数据点：外晕 + 脉冲核心 */
     var nodes = mesh.nodes;
     if (nodes && nodes.length) {
       for (i = 0; i < nodes.length; i++) {
         var ni = nodes[i];
         t = pz[ni];
         if (t < 0.5) continue; /* 只画正面，避免背面噪点 */
+        var pulse = reduced ? 1 : 0.74 + 0.26 * Math.sin(time * 0.0016 + i * 1.9);
         ctx.beginPath();
-        ctx.arc(px[ni], py[ni], 0.9 + t * 1.6, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(' + cAcc + ',' + ((0.12 + (t - 0.5) * 0.62) * fade).toFixed(3) + ')';
+        ctx.arc(px[ni], py[ni], 3.2 + t * 2.8, 0, TAU);
+        ctx.fillStyle = 'rgba(' + cAcc + ',' + (0.055 * t * pulse * fade).toFixed(3) + ')';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(px[ni], py[ni], 0.9 + t * 1.5, 0, TAU);
+        ctx.fillStyle = 'rgba(' + cAcc + ',' + ((0.16 + (t - 0.5) * 0.86) * pulse * fade).toFixed(3) + ')';
         ctx.fill();
       }
     }
@@ -424,15 +589,15 @@
     return sc;
   }
 
-  /* 首屏：经纬线球体 + 双轨道环 */
+  /* 首屏：经纬线球体 + 三轨道环（含虚线环）+ 沿轨卫星 */
   mount(doc.getElementById('bgHero'), {
     tone: 'ink',
     fps: 30,
     maxDpr: 1.75,
     speed: 0.00007,
     lineWidth: 1,
-    alpha: [0.055, 0.235],
-    alphaAccent: [0.10, 0.38],
+    alpha: [0.05, 0.30],
+    alphaAccent: [0.09, 0.46],
     par: 0.2,
     parallax: true,
     layout: function (w, h) {
@@ -449,38 +614,40 @@
     },
     tiers: [
       {
-        meridians: 9, mSeg: 22, parallels: 6, pSeg: 34, nodes: 9,
+        meridians: 9, mSeg: 22, parallels: 6, pSeg: 34, nodes: 9, arcs: 3,
         orbits: [
-          { r: 1.42, tiltX: 0.42, tiltZ: 0.16, seg: 56 },
-          { r: 1.72, tiltX: -0.12, tiltZ: -0.3, seg: 64, accent: true }
+          { r: 1.42, tiltX: 0.42, tiltZ: 0.16, seg: 56, sat: 0.46, phase: 0.7 },
+          { r: 1.72, tiltX: -0.12, tiltZ: -0.3, seg: 64, accent: true, sat: -0.34, phase: 2.4 }
         ]
       },
       {
-        meridians: 12, mSeg: 28, parallels: 7, pSeg: 44, nodes: 11,
+        meridians: 12, mSeg: 28, parallels: 7, pSeg: 44, nodes: 11, arcs: 5,
         orbits: [
-          { r: 1.42, tiltX: 0.42, tiltZ: 0.16, seg: 72 },
-          { r: 1.72, tiltX: -0.12, tiltZ: -0.3, seg: 84, accent: true }
+          { r: 1.42, tiltX: 0.42, tiltZ: 0.16, seg: 72, sat: 0.46, phase: 0.7 },
+          { r: 1.72, tiltX: -0.12, tiltZ: -0.3, seg: 84, accent: true, sat: -0.34, phase: 2.4 },
+          { r: 1.94, tiltX: 0.74, tiltZ: 0.52, seg: 92, dash: true }
         ]
       },
       {
-        meridians: 16, mSeg: 36, parallels: 9, pSeg: 60, nodes: 14,
+        meridians: 16, mSeg: 36, parallels: 9, pSeg: 60, nodes: 14, arcs: 7,
         orbits: [
-          { r: 1.4, tiltX: 0.42, tiltZ: 0.16, seg: 88 },
-          { r: 1.7, tiltX: -0.12, tiltZ: -0.3, seg: 104, accent: true }
+          { r: 1.4, tiltX: 0.42, tiltZ: 0.16, seg: 88, sat: 0.46, phase: 0.7 },
+          { r: 1.7, tiltX: -0.12, tiltZ: -0.3, seg: 104, accent: true, sat: -0.34, phase: 2.4 },
+          { r: 1.94, tiltX: 0.74, tiltZ: 0.52, seg: 108, dash: true, sat: 0.24, phase: 4.1 }
         ]
       }
     ]
   });
 
-  /* 联系区：经线球体 + 单轨道环，右侧出血 */
+  /* 联系区：经线球体 + 双轨道环，右侧出血 */
   mount(doc.getElementById('bgContact'), {
     tone: 'dark',
     fps: 24,
     maxDpr: 1.75,
     speed: 0.000055,
     lineWidth: 1,
-    alpha: [0.035, 0.145],
-    alphaAccent: [0.07, 0.22],
+    alpha: [0.03, 0.175],
+    alphaAccent: [0.06, 0.27],
     par: 0.16,
     parallax: false,
     layout: function (w, h) {
@@ -495,9 +662,26 @@
       };
     },
     tiers: [
-      { meridians: 10, mSeg: 20, parallels: 4, pSeg: 30, orbits: [{ r: 1.3, tiltX: 0.5, tiltZ: 0.2, seg: 60, accent: true }] },
-      { meridians: 14, mSeg: 26, parallels: 5, pSeg: 38, orbits: [{ r: 1.3, tiltX: 0.5, tiltZ: 0.2, seg: 76, accent: true }] },
-      { meridians: 18, mSeg: 32, parallels: 6, pSeg: 46, orbits: [{ r: 1.3, tiltX: 0.5, tiltZ: 0.2, seg: 92, accent: true }] }
+      {
+        meridians: 10, mSeg: 20, parallels: 4, pSeg: 30, nodes: 6, arcs: 2,
+        orbits: [
+          { r: 1.3, tiltX: 0.5, tiltZ: 0.2, seg: 60, accent: true, sat: 0.4, phase: 1.2 }
+        ]
+      },
+      {
+        meridians: 14, mSeg: 26, parallels: 5, pSeg: 38, nodes: 8, arcs: 3,
+        orbits: [
+          { r: 1.3, tiltX: 0.5, tiltZ: 0.2, seg: 76, accent: true, sat: 0.4, phase: 1.2 },
+          { r: 1.62, tiltX: -0.28, tiltZ: -0.42, seg: 84, dash: true }
+        ]
+      },
+      {
+        meridians: 18, mSeg: 32, parallels: 6, pSeg: 46, nodes: 10, arcs: 4,
+        orbits: [
+          { r: 1.3, tiltX: 0.5, tiltZ: 0.2, seg: 92, accent: true, sat: 0.4, phase: 1.2 },
+          { r: 1.62, tiltX: -0.28, tiltZ: -0.42, seg: 100, dash: true, sat: -0.3, phase: 3.6 }
+        ]
+      }
     ]
   });
 

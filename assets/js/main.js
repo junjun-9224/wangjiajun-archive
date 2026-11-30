@@ -675,6 +675,19 @@
     el.style.setProperty('--d', (Math.min(i, 8) * 0.035).toFixed(3) + 's');
   });
 
+  /* 横向文字带：离屏暂停动画，别让它在屏幕外空转 */
+  var mqs = $$('.mq');
+  if (mqs.length && 'IntersectionObserver' in window) {
+    var mqIo = new IntersectionObserver(function (entries) {
+      for (var i = 0; i < entries.length; i++) {
+        var t = entries[i].target;
+        if (entries[i].isIntersecting) t.classList.remove('mq-pause');
+        else t.classList.add('mq-pause');
+      }
+    }, { threshold: 0 });
+    mqs.forEach(function (el) { mqIo.observe(el); });
+  }
+
   /* ---------------------------------------------------------
      Misc
      --------------------------------------------------------- */
