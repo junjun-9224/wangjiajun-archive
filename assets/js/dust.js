@@ -91,8 +91,8 @@
         y: Math.pow(Math.random(), 1.18) * (H + 120) - 60,   /* 上方略密：像被光打亮的浮尘 */
         z: z,
         k: kind,
-        r: kind === 0 ? 0.55 + z * 0.8 : 1.05 + near * 0.8,
-        a: kind === 0 ? 0.1 + z * 0.16 : 0.3 + near * 0.26,
+        r: kind === 0 ? 0.55 + z * 0.95 : 1.05 + near * 0.8,
+        a: kind === 0 ? 0.1 + z * 0.2 : 0.3 + near * 0.26,
         v: kind === 0 ? 7 + z * 27 : 9 + near * 16,
         ph: Math.random() * TAU,
         tw: 0.55 + Math.random() * 1.5
@@ -197,6 +197,16 @@
       var tw = reduced ? 1 : 0.82 + 0.18 * Math.sin(sec * 1.25 * p.tw + p.ph * 2.1);
       var a = p.a * tw;
 
+      /* 光带：一道很慢的明暗波自下而上掠过，被扫到的颗粒短暂提亮 */
+      if (!reduced) {
+        var bandY = H + 260 - ((sec * 46) % (H + 520));
+        var bd = y - bandY;
+        if (bd > -180 && bd < 180) {
+          var bk = 1 - Math.abs(bd) / 180;
+          a *= 1 + bk * bk * 0.85;
+        }
+      }
+
       /* 指针：轻微推开 + 提亮这一颗，不做大面积晕光 */
       if (!reduced) {
         var ddx = x - mx, ddy = y - my, d2 = ddx * ddx + ddy * ddy;
@@ -212,7 +222,7 @@
       if (p.k === 0) {
         if (p.z > 0.93) softList.push(x, y, p.r, a);   /* 最近的一层：轻微失焦 */
         else {
-          var bi = (a / 0.46 * BUCK) | 0;
+          var bi = (a / 0.62 * BUCK) | 0;
           if (bi < 0) bi = 0; else if (bi > BUCK - 1) bi = BUCK - 1;
           bucket[bi].push(x, y, p.r);
         }
@@ -250,7 +260,7 @@
         ctx.moveTo(arr[j] + rr, arr[j + 1]);
         ctx.arc(arr[j], arr[j + 1], rr, 0, TAU);
       }
-      ctx.fillStyle = 'rgba(' + cInk + ',' + ((((k + 0.5) / BUCK) * 0.46).toFixed(3)) + ')';
+      ctx.fillStyle = 'rgba(' + cInk + ',' + ((((k + 0.5) / BUCK) * 0.62).toFixed(3)) + ')';
       ctx.fill();
     }
 
