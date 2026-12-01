@@ -340,9 +340,9 @@
     /* 中心光晕：单位圆渐变，靠 scale 复用，避免逐帧创建 */
     if (!sc.haloG || sc.haloKey !== cAcc) {
       var hg = ctx.createRadialGradient(0, 0, 0.01, 0, 0, 1);
-      hg.addColorStop(0, 'rgba(' + cAcc + ',0.055)');
-      hg.addColorStop(0.38, 'rgba(' + cAcc + ',0.026)');
-      hg.addColorStop(0.66, 'rgba(' + cAcc + ',0.008)');
+      hg.addColorStop(0, 'rgba(' + cAcc + ',0.044)');
+      hg.addColorStop(0.38, 'rgba(' + cAcc + ',0.02)');
+      hg.addColorStop(0.66, 'rgba(' + cAcc + ',0.006)');
       hg.addColorStop(1, 'rgba(' + cAcc + ',0)');
       sc.haloG = hg;
       sc.haloKey = cAcc;

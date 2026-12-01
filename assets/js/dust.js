@@ -1,8 +1,12 @@
 /* ============================================================
-   全页浮尘层
-   - 固定在视口上的一层细颗粒，给整页（尤其没有 3D 的区块）补齐"粒子感"
-   - 用两张预渲染的径向渐变精灵 drawImage，避免逐帧建渐变
-   - 24fps 上限 / 标签页隐藏暂停 / 减弱动效只画静态一帧 / 数量随屏宽缩放
+   全页浮尘层 · 流场版
+   - 一整层细颗粒铺在内容之上，给没有 3D 的区块补齐"粒子感"
+   - 运动由一个缓慢变化的流场驱动：整体朝右上漂移、局部打旋。
+     不是每颗各自乱抖，所以看上去像"一片在流动的空气"，而不是屏幕脏点
+   - 三层景深：越近的颗粒越大、越亮、越快；远处只剩几乎静止的细尘
+   - 朱红光点极少量，带一圈收得很紧的光晕；另掺几颗十字微光做点缀
+   - 指针经过只做轻微推开 + 提亮单颗，不做大面积晕光（那会糊成脏印）
+   - 22fps 上限 / 标签页隐藏暂停 / 减弱动效只画静态一帧
    ============================================================ */
 (function () {
   'use strict';
@@ -25,11 +29,15 @@
 
   var ctx = cv.getContext('2d');
   var W = 0, H = 0, dpr = 1;
-  var parts = [];
+  var ps = [];
   var inkRGB = '21,18,15';
   var accRGB = '200,64,30';
   var fgRGB = '244,239,230';
-  var inkSpr = null, accSpr = null, fgSpr = null;
+  var themeInk = false;
+  var glowInk = null, glowAcc = null, sprKey = '';
+
+  var BUCK = 8;               /* 透明度分桶，批量填充 */
+  var bucket = [];
 
   function rgbOf(v) {
     var h = (v || '').trim().replace('#', '');
@@ -41,18 +49,20 @@
     return ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255);
   }
 
-  function makeSprite(rgb) {
+  /* 紧收的光晕：中心淡、边缘很快归零，缩到小球上不会散成一片 */
+  function makeGlow(rgb, core) {
     var s = doc.createElement('canvas');
-    s.width = s.height = 32;
+    s.width = s.height = 64;
     var c = s.getContext('2d');
-    var g = c.createRadialGradient(16, 16, 0, 16, 16, 16);
-    g.addColorStop(0, 'rgba(' + rgb + ',1)');
-    g.addColorStop(0.26, 'rgba(' + rgb + ',0.74)');
-    g.addColorStop(0.55, 'rgba(' + rgb + ',0.24)');
-    g.addColorStop(0.8, 'rgba(' + rgb + ',0.06)');
+    var g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, 'rgba(' + rgb + ',' + core + ')');
+    g.addColorStop(0.3, 'rgba(' + rgb + ',' + (core * 0.42).toFixed(3) + ')');
+    g.addColorStop(0.62, 'rgba(' + rgb + ',' + (core * 0.09).toFixed(3) + ')');
     g.addColorStop(1, 'rgba(' + rgb + ',0)');
     c.fillStyle = g;
-    c.fillRect(0, 0, 32, 32);
+    c.beginPath();
+    c.arc(32, 32, 32, 0, TAU);
+    c.fill();
     return s;
   }
 
@@ -64,27 +74,28 @@
     if (a) inkRGB = a;
     if (b) accRGB = b;
     if (c) fgRGB = c;
-    inkSpr = makeSprite(inkRGB);
-    accSpr = makeSprite(accRGB);
-    fgSpr = makeSprite(fgRGB);
+    themeInk = docEl.getAttribute('data-theme') === 'ink';
+    sprKey = '';
   }
   refreshPalette();
 
-  function rnd(a, b) { return a + Math.random() * (b - a); }
-
-  function seed(list) {
-    for (var i = 0; i < list.length; i++) {
-      var big = Math.random() < 0.16;
-      list[i] = {
-        x: Math.random() * W,
-        y: Math.random() * H,
-        r: big ? rnd(2.2, 3.4) : rnd(0.8, 2),
-        a: big ? rnd(0.14, 0.26) : rnd(0.14, 0.28),
-        sp: rnd(0.12, 0.42) * (big ? 0.55 : 1),
+  /* kind 0 尘埃 / 1 朱红光点 / 2 十字微光 */
+  function seed() {
+    for (var i = 0; i < ps.length; i++) {
+      var z = Math.pow(Math.random(), 1.55);   /* 0 远景 → 1 近景 */
+      var roll = Math.random();
+      var kind = roll > 0.9885 ? 2 : roll > 0.9705 ? 1 : 0;
+      var near = kind === 0 ? z : Math.min(1, 0.35 + z * 0.75);
+      ps[i] = {
+        x: Math.random() * (W + 120) - 60,
+        y: Math.pow(Math.random(), 1.18) * (H + 120) - 60,   /* 上方略密：像被光打亮的浮尘 */
+        z: z,
+        k: kind,
+        r: kind === 0 ? 0.55 + z * 0.8 : 1.05 + near * 0.8,
+        a: kind === 0 ? 0.1 + z * 0.16 : 0.3 + near * 0.26,
+        v: kind === 0 ? 7 + z * 27 : 9 + near * 16,
         ph: Math.random() * TAU,
-        sway: rnd(6, 26),
-        tw: rnd(0.7, 2.1),
-        acc: Math.random() < 0.15
+        tw: 0.55 + Math.random() * 1.5
       };
     }
   }
@@ -97,18 +108,18 @@
     cv.height = Math.round(H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    var target = Math.round((W * H) / 6800);
-    if (W < 760) target = Math.round(target * 0.72);
-    if (target < 32) target = 32;
-    if (target > 210) target = 210;
+    var target = Math.round((W * H) / 2300);
+    if (W < 760) target = Math.round(target * 0.7);
+    if (target < 40) target = 40;
+    if (target > 620) target = 620;
 
-    if (parts.length > target) parts.length = target;
-    while (parts.length < target) parts.push(null);
-    seed(parts);
-    render(0);
+    if (ps.length > target) ps.length = target;
+    while (ps.length < target) ps.push(null);
+    seed();
+    render(0, 0);
   }
 
-  /* 深色联系区范围：进入后换浅色颗粒，避免在深底上"消失" */
+  /* 深色联系区范围：进入后换浅色颗粒，避免深底上看不见 */
   var darkTop = Infinity, darkBot = -Infinity;
   function measureDark() {
     var el = doc.getElementById('contact');
@@ -120,57 +131,167 @@
   }
   measureDark();
 
-  /* 指针极轻微牵引，别抢主视觉 */
-  var px = 0, py = 0, tx = 0, ty = 0;
+  var tx = 0, ty = 0, px = 0, py = 0;
+  var mx = -9999, my = -9999;
+  var LR = 140, LR2 = LR * LR;
+
   window.addEventListener('pointermove', function (e) {
     px = (e.clientX / (W || 1)) * 2 - 1;
     py = (e.clientY / (H || 1)) * 2 - 1;
+    mx = e.clientX;
+    my = e.clientY;
   }, { passive: true });
+  window.addEventListener('pointerleave', function () { mx = my = -9999; }, { passive: true });
 
-  function render(t) {
+  function render(t, dt) {
     if (!W || !H) return;
     ctx.clearRect(0, 0, W, H);
-    tx += (px - tx) * 0.04;
-    ty += (py - ty) * 0.04;
+    tx += (px - tx) * 0.045;
+    ty += (py - ty) * 0.045;
 
+    var sec = t * 0.001;
     var sy0 = window.pageYOffset || window.scrollY || 0;
-    var shift = 0;
-    if (!reduced) shift = (sy0 * 0.05) % (H + 60);
     var mid = sy0 + H * 0.5;
-    var onDark = mid > darkTop && mid < darkBot;
+    var inContact = mid > darkTop && mid < darkBot;
+    /* 深色主题整页是深底、联系区反白；浅色主题相反 */
+    var darkBg = themeInk ? !inContact : inContact;
+    var cInk = darkBg ? fgRGB : inkRGB;
 
-    for (var i = 0; i < parts.length; i++) {
-      var p = parts[i];
+    if (!sprKey || sprKey !== cInk + '|' + accRGB) {
+      glowInk = makeGlow(cInk, 0.6);
+      glowAcc = makeGlow(accRGB, 0.85);
+      sprKey = cInk + '|' + accRGB;
+    }
+
+    for (var b0 = 0; b0 < BUCK; b0++) {
+      if (!bucket[b0]) bucket[b0] = [];
+      bucket[b0].length = 0;
+    }
+    var accList = [], sparkList = [], softList = [];
+    var spanX = W + 120, spanY = H + 120;
+    var step = reduced ? 0 : dt;
+    var i, p;
+
+    for (i = 0; i < ps.length; i++) {
+      p = ps[i];
       if (!p) continue;
 
-      var x = p.x + Math.sin(t * 0.00032 + p.ph) * p.sway - tx * (6 + p.r * 5);
-      var y = p.y - (reduced ? 0 : (t * 0.001 * p.sp)) + ty * (5 + p.r * 4);
-      y = y + shift;
-      /* 上下循环 */
-      y = ((y % (H + 60)) + (H + 60)) % (H + 60) - 30;
-      x = ((x % (W + 60)) + (W + 60)) % (W + 60) - 30;
+      if (step) {
+        /* 流场：右上为主的缓慢漂移 + 局部打旋 */
+        var f1 = Math.sin(p.y * 0.0042 - sec * 0.21 + p.ph * 0.2);
+        var f2 = Math.cos(p.x * 0.0031 + sec * 0.18 + p.ph * 0.1);
+        p.x += (0.42 + 0.52 * f1) * p.v * step;
+        p.y += (-0.60 + 0.80 * f2) * p.v * step;
+        if (p.x > W + 60) p.x -= spanX;
+        else if (p.x < -60) p.x += spanX;
+        if (p.y > H + 60) p.y -= spanY;
+        else if (p.y < -60) p.y += spanY;
+      }
 
-      var tw = reduced ? 1 : 0.72 + 0.28 * Math.sin(t * 0.0011 * p.tw + p.ph * 2.3);
+      /* 视差：指针左右、页面滚动都带动不同景深 */
+      var par = 4 + p.z * 11;
+      var x = p.x - tx * par;
+      var y = p.y + (sy0 * (0.035 + p.z * 0.055)) - ty * par * 0.6;
+      y = ((y + 60) % spanY + spanY) % spanY - 60;
+
+      var tw = reduced ? 1 : 0.82 + 0.18 * Math.sin(sec * 1.25 * p.tw + p.ph * 2.1);
       var a = p.a * tw;
-      if (a <= 0.004) continue;
 
-      var rr = p.r * 2.8;
-      ctx.globalAlpha = a;
-      var spr = onDark ? (p.acc ? accSpr : fgSpr) : (p.acc ? accSpr : inkSpr);
-      ctx.drawImage(spr, x - rr, y - rr, rr * 2, rr * 2);
+      /* 指针：轻微推开 + 提亮这一颗，不做大面积晕光 */
+      if (!reduced) {
+        var ddx = x - mx, ddy = y - my, d2 = ddx * ddx + ddy * ddy;
+        if (d2 < LR2) {
+          var k = 1 - Math.sqrt(d2) / LR;
+          var boost = k * k;
+          x += ddx * boost * 0.085;
+          y += ddy * boost * 0.085;
+          a *= 1 + boost * 0.5;
+        }
+      }
+
+      if (p.k === 0) {
+        if (p.z > 0.93) softList.push(x, y, p.r, a);   /* 最近的一层：轻微失焦 */
+        else {
+          var bi = (a / 0.46 * BUCK) | 0;
+          if (bi < 0) bi = 0; else if (bi > BUCK - 1) bi = BUCK - 1;
+          bucket[bi].push(x, y, p.r);
+        }
+      } else if (p.k === 1) {
+        accList.push(x, y, p.r, a);
+      } else {
+        sparkList.push(x, y, p.r, a);
+      }
+    }
+
+    /* 朱红光点：一圈紧收的晕 */
+    for (i = 0; i < accList.length; i += 4) {
+      var hr = accList[i + 2] * 3.6;
+      ctx.globalAlpha = accList[i + 3] * 0.42;
+      ctx.drawImage(glowAcc, accList[i] - hr, accList[i + 1] - hr, hr * 2, hr * 2);
     }
     ctx.globalAlpha = 1;
+
+    /* 最近的一层：小半径轻微失焦，只为景深，不会散成一片雾 */
+    for (i = 0; i < softList.length; i += 4) {
+      var sr = softList[i + 2] * 2.6;
+      ctx.globalAlpha = Math.min(0.46, softList[i + 3] * 1.05);
+      ctx.drawImage(glowInk, softList[i] - sr, softList[i + 1] - sr, sr * 2, sr * 2);
+    }
+    ctx.globalAlpha = 1;
+
+    /* 清晰颗粒：按透明度分桶，一批一次 fill */
+    for (var k = 0; k < BUCK; k++) {
+      var arr = bucket[k];
+      var len = arr.length;
+      if (!len) continue;
+      ctx.beginPath();
+      for (var j = 0; j < len; j += 3) {
+        var rr = arr[j + 2];
+        ctx.moveTo(arr[j] + rr, arr[j + 1]);
+        ctx.arc(arr[j], arr[j + 1], rr, 0, TAU);
+      }
+      ctx.fillStyle = 'rgba(' + cInk + ',' + ((((k + 0.5) / BUCK) * 0.46).toFixed(3)) + ')';
+      ctx.fill();
+    }
+
+    /* 朱红实心核 */
+    if (accList.length) {
+      ctx.beginPath();
+      for (i = 0; i < accList.length; i += 4) {
+        ctx.moveTo(accList[i] + accList[i + 2], accList[i + 1]);
+        ctx.arc(accList[i], accList[i + 1], accList[i + 2], 0, TAU);
+      }
+      ctx.fillStyle = 'rgba(' + accRGB + ',0.78)';
+      ctx.fill();
+    }
+
+    /* 十字微光：极少数，像纸面上的刻痕反光 */
+    if (sparkList.length) {
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 0.75;
+      for (i = 0; i < sparkList.length; i += 4) {
+        var sx = sparkList[i], sy = sparkList[i + 1];
+        var L = 1.8 + sparkList[i + 2] * 1.9;
+        var sa = Math.min(0.5, sparkList[i + 3] * 1.15);
+        ctx.strokeStyle = 'rgba(' + cInk + ',' + sa.toFixed(3) + ')';
+        ctx.beginPath();
+        ctx.moveTo(sx - L, sy); ctx.lineTo(sx + L, sy);
+        ctx.moveTo(sx, sy - L); ctx.lineTo(sx, sy + L);
+        ctx.stroke();
+      }
+    }
   }
 
   /* ---------- 循环 ---------- */
-  var raf = 0, last = 0, gap = 1000 / 20, start = 0;
+  var raf = 0, last = 0, gap = 1000 / 22, start = 0;
 
   function loop(ts) {
     if (doc.hidden) { raf = 0; return; }
     if (!start) start = ts;
     if (ts - last >= gap) {
+      var dt = Math.min(0.06, (ts - last) / 1000);
       last = ts;
-      render(ts - start);
+      render(ts - start, dt);
     }
     raf = window.requestAnimationFrame(loop);
   }
@@ -198,13 +319,12 @@
     }
   });
 
-  /* 主题切换后换色 */
   var tt = 0;
   function onTheme() {
     window.clearTimeout(tt);
     tt = window.setTimeout(function () {
       refreshPalette();
-      render(0);
+      render(0, 0);
     }, 70);
   }
   if (window.MutationObserver) {
