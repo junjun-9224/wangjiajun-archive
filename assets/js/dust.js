@@ -1,10 +1,12 @@
 /* ============================================================
-   全页浮尘层 · 流场版
-   - 一整层细颗粒铺在内容之上，给没有 3D 的区块补齐"粒子感"
+   浮尘层 · 只在深底出现
+   - 浅色纸面**不铺粒子**：深色点落在奶油纸上只会像脏点，与纸墨配色冲突
+   - 只在深底（浅色主题的联系区 / 深色主题整页）画浅色颗粒，像星尘
+   - 首屏自带 dotCanvas 点阵，这里按边缘 140px 渐隐让位，避免两套粒子叠加
    - 运动由一个缓慢变化的流场驱动：整体朝右上漂移、局部打旋。
-     不是每颗各自乱抖，所以看上去像"一片在流动的空气"，而不是屏幕脏点
-   - 三层景深：越近的颗粒越大、越亮、越快；远处只剩几乎静止的细尘
-   - 朱红光点极少量，带一圈收得很紧的光晕；另掺几颗十字微光做点缀
+     不是每颗各自乱抖，所以看上去像"一片在流动的空气"
+   - 三层景深：越近的颗粒越大、越亮、越快；朱红光点极少量带紧收光晕，
+     另掺几颗十字微光做点缀
    - 指针经过只做轻微推开 + 提亮单颗，不做大面积晕光（那会糊成脏印）
    - 22fps 上限 / 标签页隐藏暂停 / 减弱动效只画静态一帧
    ============================================================ */
@@ -32,6 +34,7 @@
   var ps = [];
   var inkRGB = '21,18,15';
   var accRGB = '200,64,30';
+  var accDark = '255,106,61';
   var fgRGB = '244,239,230';
   var themeInk = false;
   var glowInk = null, glowAcc = null, sprKey = '';
@@ -71,9 +74,11 @@
     var a = rgbOf(cs.getPropertyValue('--ink'));
     var b = rgbOf(cs.getPropertyValue('--accent'));
     var c = rgbOf(cs.getPropertyValue('--contact-fg'));
+    var d = rgbOf(cs.getPropertyValue('--contact-accent'));
     if (a) inkRGB = a;
     if (b) accRGB = b;
     if (c) fgRGB = c;
+    if (d) accDark = d;
     themeInk = docEl.getAttribute('data-theme') === 'ink';
     sprKey = '';
   }
@@ -121,16 +126,26 @@
 
   /* 深色联系区范围：进入后换浅色颗粒，避免深底上看不见 */
   var darkTop = Infinity, darkBot = -Infinity;
+  /* 首屏自带点阵粒子（dotCanvas），浮尘在这里退让，避免两套粒子叠在一起 */
+  var heroTop = -Infinity, heroBot = -Infinity;
   function measureDark() {
-    var el = doc.getElementById('contact');
-    if (!el) return;
-    var r = el.getBoundingClientRect();
     var sy = window.pageYOffset || window.scrollY || 0;
-    darkTop = r.top + sy;
-    darkBot = darkTop + r.height;
+    var el = doc.getElementById('contact');
+    if (el) {
+      var r = el.getBoundingClientRect();
+      darkTop = r.top + sy;
+      darkBot = darkTop + r.height;
+    }
+    var hc = doc.getElementById('dotCanvas');
+    if (hc) {
+      var hr = hc.getBoundingClientRect();
+      heroTop = hr.top + sy;
+      heroBot = heroTop + hr.height;
+    }
   }
   measureDark();
 
+  var painted = false;
   var tx = 0, ty = 0, px = 0, py = 0;
   var mx = -9999, my = -9999;
   var LR = 140, LR2 = LR * LR;
@@ -145,7 +160,6 @@
 
   function render(t, dt) {
     if (!W || !H) return;
-    ctx.clearRect(0, 0, W, H);
     tx += (px - tx) * 0.045;
     ty += (py - ty) * 0.045;
 
@@ -155,12 +169,23 @@
     var inContact = mid > darkTop && mid < darkBot;
     /* 深色主题整页是深底、联系区反白；浅色主题相反 */
     var darkBg = themeInk ? !inContact : inContact;
-    var cInk = darkBg ? fgRGB : inkRGB;
 
-    if (!sprKey || sprKey !== cInk + '|' + accRGB) {
+    /* 浅色纸面不铺粒子：深色点在奶油纸上只会像脏点。
+       粒子只留给深底（深色联系区 / 深色主题），那里浅色颗粒才像星尘。 */
+    if (!darkBg) {
+      if (painted) { ctx.clearRect(0, 0, W, H); painted = false; }
+      return;
+    }
+    painted = true;
+    ctx.clearRect(0, 0, W, H);
+
+    var cInk = fgRGB;
+    var cAcc = themeInk ? accRGB : accDark;
+
+    if (!sprKey || sprKey !== cInk + '|' + cAcc) {
       glowInk = makeGlow(cInk, 0.6);
-      glowAcc = makeGlow(accRGB, 0.85);
-      sprKey = cInk + '|' + accRGB;
+      glowAcc = makeGlow(cAcc, 0.85);
+      sprKey = cInk + '|' + cAcc;
     }
 
     for (var b0 = 0; b0 < BUCK; b0++) {
@@ -196,6 +221,16 @@
 
       var tw = reduced ? 1 : 0.82 + 0.18 * Math.sin(sec * 1.25 * p.tw + p.ph * 2.1);
       var a = p.a * tw;
+
+      /* 首屏让位：那里已有 dotCanvas 点阵，浮尘按边缘 140px 渐隐，不硬切 */
+      if (heroBot > heroTop) {
+        var absY = sy0 + y;
+        if (absY > heroTop && absY < heroBot) {
+          var eIn = Math.min(absY - heroTop, heroBot - absY);
+          if (eIn > 140) continue;
+          a *= eIn / 140;
+        }
+      }
 
       /* 光带：一道很慢的明暗波自下而上掠过，被扫到的颗粒短暂提亮 */
       if (!reduced) {
@@ -271,7 +306,7 @@
         ctx.moveTo(accList[i] + accList[i + 2], accList[i + 1]);
         ctx.arc(accList[i], accList[i + 1], accList[i + 2], 0, TAU);
       }
-      ctx.fillStyle = 'rgba(' + accRGB + ',0.78)';
+      ctx.fillStyle = 'rgba(' + cAcc + ',0.78)';
       ctx.fill();
     }
 
