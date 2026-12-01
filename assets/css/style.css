@@ -488,13 +488,58 @@ body.nav-open .menu-btn span:last-child { transform: translate(-50%, -50%) rotat
 /* ============================================================
    02 TIMELINE
    ============================================================ */
-.tl-head {
-  display: flex; align-items: flex-end; justify-content: space-between;
-  gap: 24px; margin-bottom: clamp(30px, 4vw, 46px); flex-wrap: wrap;
+/* 区块底纹：档案纸方格 + 右侧同心弧，纯 CSS 生成，零运行时开销 */
+#timeline {
+  background:
+    linear-gradient(180deg,
+      color-mix(in srgb, var(--ink) 4.5%, transparent) 0%,
+      transparent 12%, transparent 88%,
+      color-mix(in srgb, var(--ink) 4.5%, transparent) 100%),
+    radial-gradient(62% 44% at 12% 0%,
+      color-mix(in srgb, var(--accent) 6%, transparent), transparent 74%),
+    radial-gradient(circle at 116% 34%,
+      transparent 0 118px,
+      color-mix(in srgb, var(--accent) 7%, transparent) 118px 119px,
+      transparent 119px 228px,
+      color-mix(in srgb, var(--accent) 5.6%, transparent) 228px 229px,
+      transparent 229px 348px,
+      color-mix(in srgb, var(--accent) 4.6%, transparent) 348px 349px,
+      transparent 349px 486px,
+      color-mix(in srgb, var(--accent) 3.6%, transparent) 486px 487px,
+      transparent 487px 646px,
+      color-mix(in srgb, var(--accent) 2.8%, transparent) 646px 647px,
+      transparent 647px),
+    repeating-linear-gradient(90deg,
+      color-mix(in srgb, var(--ink) 2.4%, transparent) 0 1px,
+      transparent 1px 88px),
+    repeating-linear-gradient(0deg,
+      color-mix(in srgb, var(--ink) 2.4%, transparent) 0 1px,
+      transparent 1px 88px),
+    var(--paper-2);
+  border-block: 1px solid var(--line);
 }
-.tl-intro { font-size: 13.5px; color: var(--muted); max-width: 46ch; line-height: 1.85; }
 
-.filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.tl-head {
+  display: flex; align-items: center; justify-content: center;
+  gap: clamp(16px, 2.4vw, 30px);
+  margin-bottom: clamp(26px, 3.4vw, 42px);
+}
+/* 两侧细线把居中的筛选夹住，形成一条"标签栏" */
+.tl-head::before,
+.tl-head::after {
+  content: "";
+  flex: 1 1 0;
+  max-width: 230px;
+  height: 1px;
+}
+.tl-head::before {
+  background: linear-gradient(90deg, transparent, var(--line-strong));
+}
+.tl-head::after {
+  background: linear-gradient(270deg, transparent, var(--line-strong));
+}
+
+.filters { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .chip {
   background: transparent; border: 1px solid var(--line-strong);
   padding: 7px 15px; font-size: 12px; border-radius: 2px; cursor: pointer;
@@ -516,7 +561,8 @@ body.nav-open .menu-btn span:last-child { transform: translate(-50%, -50%) rotat
 
 .tl-items { display: flex; flex-direction: column; }
 .tl-item {
-  display: grid; grid-template-columns: 92px 1fr;
+  display: grid; grid-template-columns: 92px minmax(0, 1fr) 236px;
+  gap: 0;
   padding: 24px 0; position: relative; cursor: pointer;
   transition: opacity .35s, transform .35s;
 }
@@ -543,19 +589,37 @@ body.nav-open .menu-btn span:last-child { transform: translate(-50%, -50%) rotat
 .tl-item:hover .tl-year, .tl-item.is-open .tl-year { color: var(--accent); }
 
 .tl-body { padding-left: 34px; padding-right: 8px; }
-.tl-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 7px; }
 .tl-tag {
   font-family: var(--font-mono); font-size: 9px; letter-spacing: .1em;
   border: 1px solid var(--line-strong); padding: 1px 6px; color: var(--muted);
 }
 .tl-tag.t-intern { color: var(--accent); border-color: var(--accent); }
 .tl-time { font-family: var(--font-mono); font-size: 10px; letter-spacing: .1em; color: var(--muted); }
+
+/* 第三列：类别 + 起止时间，用一条竖线划成"页边栏" */
+.tl-side {
+  grid-column: 3;
+  align-self: stretch;
+  display: flex; flex-direction: column; align-items: flex-start;
+  gap: 9px;
+  padding: 3px 0 0 20px;
+  border-left: 1px solid var(--line);
+  text-align: left;
+  transition: opacity .3s var(--ease);
+}
+.tl-side .tl-time {
+  font-size: 10.5px; letter-spacing: .08em;
+  color: color-mix(in srgb, var(--muted) 88%, transparent);
+  white-space: nowrap;
+}
+.tl-item:hover .tl-side { border-left-color: var(--line-strong); }
+.tl-item:hover .tl-side .tl-time { color: var(--accent); }
 .tl-body h3 {
   font-size: clamp(15.5px, 1.4vw, 18px); font-weight: 700; letter-spacing: -.01em;
   margin-bottom: 6px; transition: color .3s;
 }
 .tl-item:hover .tl-body h3 { color: var(--accent); }
-.tl-body p { font-size: 13px; line-height: 1.85; color: var(--muted); max-width: 62ch; }
+.tl-body p { font-size: 13px; line-height: 1.85; color: var(--muted); }
 .tl-extra {
   max-height: 0; overflow: hidden; opacity: 0;
   transition: max-height .45s var(--ease), opacity .4s, margin-top .4s;
@@ -1482,6 +1546,8 @@ html.cur-dark .cur-lbl { color: var(--contact-accent); }
   .nav-links a i { display: none; }
   .hero-grid { grid-template-columns: 1.3fr .9fr; }
   .exp { grid-template-columns: 250px 1fr; }
+  .tl-item { grid-template-columns: 92px minmax(0, 1fr) 178px; }
+  .tl-side .tl-time { font-size: 9.5px; letter-spacing: .04em; }
 }
 
 @media (max-width: 920px) {
@@ -1547,11 +1613,23 @@ html.cur-dark .cur-lbl { color: var(--contact-accent); }
   .tl-rail { left: 3px; }
   .tl-item { grid-template-columns: 1fr; padding: 20px 0 20px 26px; }
   .tl-item::before { left: -1px; top: 26px; }
-  .tl-year { text-align: left; padding: 0 0 8px; display: flex; align-items: baseline; gap: 0; }
+  .tl-year { order: 0; text-align: left; padding: 0 0 8px; display: flex; align-items: baseline; gap: 0; }
   .tl-year b { font-size: 17px; }
   .tl-year span { font-size: 10px; }
-  .tl-body { padding-left: 0; padding-right: 0; }
+  /* 移动端第三列回到标题下方，变成一行标签 */
+  .tl-side {
+    order: 1;
+    grid-column: auto;
+    align-self: start;
+    flex-direction: row; align-items: center; gap: 9px;
+    justify-self: start;
+    padding: 0 0 9px;
+    border-left: 0;
+    text-align: left;
+  }
+  .tl-body { order: 2; padding-left: 0; padding-right: 0; }
   .tl-item.is-open .tl-extra { max-height: 320px; }
+  .tl-head::before, .tl-head::after { display: none; }
 
   .pillars { grid-template-columns: 1fr; }
   .honor-sub { grid-template-columns: 1fr; }
@@ -1617,7 +1695,7 @@ html.cur-dark .cur-lbl { color: var(--contact-accent); }
   .cur { display: none !important; }
   .sec-head::before, .sec-head::after { display: none !important; }
   .sec { background-image: none; }
-  .sec-alt { background: #fff; }
+  .sec-alt, #timeline { background: #fff; }
   body { background: #fff; color: #000; }
   .sec { padding: 24px 0; break-inside: avoid; }
   .reveal { opacity: 1 !important; transform: none !important; }
