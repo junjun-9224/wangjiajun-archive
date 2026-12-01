@@ -76,6 +76,18 @@ body::before {
 }
 html[data-theme="ink"] body::before { mix-blend-mode: screen; opacity: .035; }
 
+/* 全页浮尘层：固定在视口，压在所有内容之上、导航之下 */
+.dust {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: .9;
+}
+
 img, svg { display: block; max-width: 100%; }
 a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; }
@@ -1412,6 +1424,9 @@ html[data-theme="ink"] .pipe-step:hover { background-color: color-mix(in srgb, v
       color-mix(in srgb, var(--ink) 3%, transparent)),
     var(--paper-2);
   border-block: 1px solid var(--line);
+  /* 两端柔化，文字进出视口不留硬切口 */
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 4.5%, #000 95.5%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 4.5%, #000 95.5%, transparent 100%);
 }
 .mq-track {
   display: flex;
@@ -1693,6 +1708,7 @@ html.cur-dark .cur-lbl { color: var(--contact-accent); }
   .nav, .scroll-cue, .hero-canvas, .bg3d, .modal, .contact-actions, .boot-line { display: none !important; }
   .mq { display: none !important; }
   .cur { display: none !important; }
+  .dust { display: none !important; }
   .sec-head::before, .sec-head::after { display: none !important; }
   .sec { background-image: none; }
   .sec-alt, #timeline { background: #fff; }
